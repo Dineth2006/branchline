@@ -117,7 +117,9 @@ See [backend permissions](./resources/backend.md#github-management-without-cloni
 
 Starting with v0.1.1, download the Windows x64 setup executable from [Releases](https://github.com/Dineth2006/branchline/releases). If you use the original portable v0.1.0, close it and run setup once. Launch the installed copy from Start afterwards. The old portable executable stays in place. Both copies use the same local workspace.
 
-Setup installs under `%LOCALAPPDATA%\Programs\Branchline`, adds a Start menu shortcut and offers a desktop shortcut. Git for Windows and WebView2 are required. You can remove the app through Windows Settings → Apps → Installed apps. This leaves your repositories, workspace and saved credentials alone. Disconnect first if you want to clear saved credentials.
+Setup defaults to `%LOCALAPPDATA%\Programs\Branchline`. Starting in v0.1.2, use **Browse** to select a parent folder or type the exact path of a new or empty folder. Check the displayed path before clicking **Install**. Setup adds a Start menu shortcut and offers a desktop shortcut. Git for Windows and WebView2 are required.
+
+Updates reuse the installed location. To move Branchline, uninstall it through Windows Settings → Apps → Installed apps and run setup again. This leaves your repositories, workspace and saved credentials alone. Disconnect first if you want to clear saved credentials.
 
 Branchline checks GitHub for a newer stable release on startup. **Update now** downloads the installer, verifies it against a signed manifest and restarts the app. **Remind me later** defers startup prompts for 24 hours. Use **Workspace settings → Check for updates** at any time, or disable automatic checks and save settings. Save drafts and close terminals and comparison windows before installing.
 

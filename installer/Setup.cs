@@ -14,20 +14,37 @@ sealed class Setup : Form {
     static readonly string[] Files = {"Branchline.exe","Uninstall.exe","inter.LICENSE","mono.LICENSE","xterm.LICENSE","lucide.LICENSE"};
     static string Folder(Environment.SpecialFolder id) { return Environment.GetFolderPath(id); }
 #if SANDBOX
-    static readonly string Root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"fixture");
-    static readonly string Start = Root+".start.lnk", Desktop = Root+".desktop.lnk";
+    static readonly string DefaultRoot = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"fixture");
+    static readonly string Start = DefaultRoot+".start.lnk", Desktop = DefaultRoot+".desktop.lnk";
     const string Registration = @"Software\BranchlineInstallerTest\Fixture";
 #else
-    static readonly string Root = Path.Combine(Folder(Environment.SpecialFolder.LocalApplicationData),@"Programs\Branchline");
+    static readonly string DefaultRoot = Path.Combine(Folder(Environment.SpecialFolder.LocalApplicationData),@"Programs\Branchline");
     static readonly string Start = Path.Combine(Folder(Environment.SpecialFolder.Programs),"Branchline.lnk");
     static readonly string Desktop = Path.Combine(Folder(Environment.SpecialFolder.DesktopDirectory),"Branchline.lnk");
     const string Registration = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Branchline";
 #endif
-    static readonly string Exe = Path.Combine(Root,"Branchline.exe");
-    static readonly string Uninstaller = Path.Combine(Root,"Uninstall.exe");
+    static string Root = DefaultRoot;
+    static string Exe { get { return Path.Combine(Root,"Branchline.exe"); } }
+    static string Uninstaller { get { return Path.Combine(Root,"Uninstall.exe"); } }
+    static string InstalledFolder(){
+        using(var key=Registry.CurrentUser.OpenSubKey(Registration)){
+            return key==null ? null : key.GetValue("InstallLocation") as string;
+        }
+    }
+    static string Destination(string path){
+        path=path.Trim();
+        if(path.Length<3 || !Char.IsLetter(path[0]) || path[1]!=':' || path[2]!='\\')
+            throw new IOException("Choose a local folder, for example D:\\Apps\\Branchline.");
+        string full=Path.GetFullPath(path).TrimEnd('\\');
+        if(full.Length<=3 || full.Length>180 || full.Contains("%") || full.EndsWith("."))
+            throw new IOException("Choose a shorter application folder below the drive root.");
+        return full;
+    }
+    readonly TextBox pathBox = new TextBox();
+    readonly Button browse = new Button();
     readonly CheckBox shortcut = new CheckBox();
     readonly Button action = new Button(), cancel = new Button();
-    readonly Label heading, detail, location;
+    readonly Label heading, detail;
     readonly bool remove;
     bool finished, running;
     int parent;
@@ -50,7 +67,11 @@ sealed class Setup : Form {
                         image.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"setup.png"));
                     }
                 }
+                string custom=Destination(DefaultRoot+" custom path");
+                Root=custom;
                 Install(true);
+                Root=InstalledFolder();
+                if(Root!=custom || !OwnedLink(Start) || !OwnedLink(Desktop))return 5;
                 File.WriteAllText(Path.Combine(Root,"keep.txt"),"unrelated");
                 Install(false);
                 using(var key=Registry.CurrentUser.OpenSubKey(Registration)){
@@ -64,6 +85,7 @@ sealed class Setup : Form {
                 return 0;
             }
 #endif
+            Root=Destination(InstalledFolder()??DefaultRoot);
 #if UNINSTALL
             if(args.Length==0){
                 string temp=Path.Combine(Path.GetTempPath(),"Branchline-Remove-"+Guid.NewGuid()+".exe");
@@ -116,9 +138,8 @@ sealed class Setup : Form {
             throw new IOException("The installation folder cannot be a link.");
         using(var key=Registry.CurrentUser.OpenSubKey(Registration)){
             if(key==null || !String.Equals((string)key.GetValue("InstallLocation"),Root,StringComparison.OrdinalIgnoreCase)){
-                foreach(string file in Files)
-                    if(File.Exists(Path.Combine(Root,file)))
-                        throw new IOException("The destination contains files from another installation. Move them before continuing.");
+                if(Directory.Exists(Root) && Directory.GetFileSystemEntries(Root).Length!=0)
+                    throw new IOException("Choose an empty folder or create a new Branchline folder.");
             }
         }
         if(File.Exists(Exe)){
@@ -210,13 +231,34 @@ sealed class Setup : Form {
         FormBorderStyle=FormBorderStyle.FixedSingle;
         MaximizeBox=false;
         StartPosition=FormStartPosition.CenterScreen;
-        bool upgrade=File.Exists(Exe)||pid!=0;
+        bool upgrade=InstalledFolder()!=null||pid!=0;
         Caption("Branchline",34,26,204,38,19,Color.White,true);
         Caption("WINDOWS   /   x64     ·     v"+VersionText,36,72,278,22,9,Accent,true);
         heading=Caption(remove?"Remove Branchline?":upgrade?"Update Branchline":"Install Branchline",34,136,615,50,23,Color.White,true);
-        detail=Caption(remove?"Remove the application and shortcuts. Your repositories, plans and settings will stay on this computer.":"Install for your Windows account. Open local repositories with Git for Windows and plan branches on a shared canvas.",36,194,605,54,11,Muted,false);
-        location=Caption(Root,36,253,606,26,10,Color.White,false);
-        location.AutoEllipsis=true;
+        detail=Caption(remove?"Remove the application and shortcuts. Your repositories, plans and settings will stay on this computer.":upgrade?"Updates use your installed folder. To move Branchline, uninstall it first and run setup again.":"Choose an empty folder for Branchline or keep the default location.",36,188,605,49,11,Muted,false);
+        pathBox.Text=Root;
+        pathBox.ReadOnly=remove||upgrade;
+        pathBox.AccessibleName="Installation folder";
+        pathBox.Font=new Font("Segoe UI",11);
+        pathBox.BackColor=Panel;
+        pathBox.ForeColor=Color.White;
+        pathBox.BorderStyle=BorderStyle.FixedSingle;
+        pathBox.Bounds=new Rectangle(39,249,pathBox.ReadOnly?604:487,30);
+        Controls.Add(pathBox);
+        Style(browse,"Browse…",538,105,false);
+        browse.Top=242;
+        browse.Visible=!pathBox.ReadOnly;
+        browse.Click+=delegate{
+            using(var picker=new FolderBrowserDialog()){
+                picker.Description="Choose a location for the Branchline folder";
+                if(Directory.Exists(pathBox.Text))picker.SelectedPath=pathBox.Text;
+                if(picker.ShowDialog(this)!=DialogResult.OK)return;
+                string dir=picker.SelectedPath;
+                pathBox.Text=String.Equals(Path.GetFileName(dir),"Branchline",StringComparison.OrdinalIgnoreCase)?dir:Path.Combine(dir,"Branchline");
+                pathBox.SelectionStart=pathBox.TextLength;
+                pathBox.ScrollToCaret();
+            }
+        };
         shortcut.Text="Create a desktop shortcut";
         shortcut.Bounds=new Rectangle(39,291,340,30);
         shortcut.ForeColor=Color.White;
@@ -243,6 +285,7 @@ sealed class Setup : Form {
         heading.Text=remove?"Removing Branchline…":parent!=0?"Updating Branchline…":"Installing Branchline…";
         Refresh();
         try {
+            Root=Destination(pathBox.Text);
             if(parent!=0)WaitForExit(parent);
             if(remove)Remove(); else Install(shortcut.Checked);
             finished=true;
@@ -252,11 +295,13 @@ sealed class Setup : Form {
             cancel.Visible=!remove;
             cancel.Text="Close";
             shortcut.Visible=false;
-            location.Visible=!remove;
+            pathBox.ReadOnly=true;
+            pathBox.Visible=!remove;
+            browse.Visible=false;
             if(parent!=0){running=false;Process.Start(Exe);Close();}
         } catch(Exception e){
             heading.Text="Setup needs attention";
-            detail.Text="Close any open Branchline windows and retry. "+e.Message;
+            detail.Text=e.Message;
             action.Text="Retry";
         } finally { running=false;action.Enabled=cancel.Enabled=shortcut.Enabled=true; }
     }
