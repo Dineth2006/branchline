@@ -72,6 +72,39 @@ impl Fixture {
     }
 }
 #[test]
+fn removal_guards() {
+    let f = Fixture::new();
+    let plan = f.draft();
+    let root = f.p.canonicalize().unwrap();
+    for q in [
+        json!({"project":f.id,"recycle":true,"expectedPath":root}),
+        json!({"project":f.id,"recycle":true,"confirmed":true,"expectedPath":"stale"}),
+    ] {
+        assert!(f.svc.request("forget", q).is_err());
+    }
+    assert!(f.p.join(".git").exists());
+    let data = f.call("forget", json!({"confirmed":true,"recycle":false}));
+    assert!(data["projects"].as_array().unwrap().is_empty());
+    assert_eq!(
+        data["plans"][plan["id"].as_str().unwrap()]["title"],
+        "Launch"
+    );
+    assert!(f.p.join("a file").exists());
+}
+#[test]
+#[ignore = "Moves a disposable fixture to the Windows Recycle Bin"]
+fn recycle_fixture() {
+    let f = Fixture::new();
+    let remote = f.remote();
+    let data = f.call(
+        "forget",
+        json!({"confirmed":true,"recycle":true,"expectedPath":f.p.canonicalize().unwrap()}),
+    );
+    assert!(data["projects"].as_array().unwrap().is_empty());
+    assert!(!f.p.exists());
+    assert!(remote.exists());
+}
+#[test]
 fn projects() {
     let f = Fixture::new();
     let moved = f._dir.path().join("moved");
@@ -86,7 +119,7 @@ fn projects() {
             .len(),
         1
     );
-    f.call("forget", json!({}));
+    f.call("forget", json!({"confirmed":true}));
     assert!(moved.join(".git").exists())
 }
 #[test]

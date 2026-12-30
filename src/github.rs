@@ -81,8 +81,39 @@ pub fn disconnect() -> Result<()> {
     credential()?.delete_credential()?;
     Ok(())
 }
-pub fn device(code: Option<&str>) -> Result<V> {
-    let id=std::env::var("BRANCHLINE_CLIENT_ID").context("Set BRANCHLINE_CLIENT_ID for a GitHub App with device flow enabled, or provide GH_TOKEN through your environment")?;
+pub fn configured_id() -> Option<String> {
+    std::env::var("BRANCHLINE_CLIENT_ID")
+        .ok()
+        .or_else(|| option_env!("BRANCHLINE_CLIENT_ID").map(String::from))
+        .filter(|id| !id.trim().is_empty())
+}
+pub fn save_login(token: &str) -> Result<V> {
+    ensure!(
+        std::env::var("GH_TOKEN").unwrap_or_default().is_empty(),
+        "GH_TOKEN overrides saved sign-ins. Remove it from the app environment to switch accounts."
+    );
+    let token = token.trim();
+    ensure!(
+        !token.is_empty() && token.bytes().all(|b| b.is_ascii_graphic()),
+        "Enter a GitHub access token."
+    );
+    let api = Github {
+        client: client()?,
+        token: Some(token.to_string()),
+    };
+    let profile = api.call("GET", "/user", V::Null)?;
+    let login = profile["login"]
+        .as_str()
+        .context("GitHub did not return an account name.")?;
+    credential()?.set_password(token)?;
+    Ok(json!({"connected":true,"login":login}))
+}
+pub fn device(code: Option<&str>, custom_id: Option<&str>) -> Result<V> {
+    let id = custom_id
+        .filter(|id| !id.is_empty())
+        .map(String::from)
+        .or_else(configured_id)
+        .context("Enter the public client ID of a GitHub app with device flow enabled.")?;
     let body = if let Some(code) = code {
         json!({"client_id":id,"device_code":code,"grant_type":"urn:ietf:params:oauth:grant-type:device_code"})
     } else {
@@ -101,8 +132,7 @@ pub fn device(code: Option<&str>) -> Result<V> {
         .error_for_status()?
         .json()?;
     if let Some(token) = v["access_token"].as_str() {
-        credential()?.set_password(token)?;
-        return Ok(json!({"connected":true}));
+        return save_login(token);
     }
     Ok(
         json!({"error":v["error"],"device_code":v["device_code"],"user_code":v["user_code"],"interval":v["interval"],"expires_in":v["expires_in"]}),

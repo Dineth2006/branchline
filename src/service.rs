@@ -296,9 +296,39 @@ impl Service {
                 });
             }
             "forget" => {
+                confirm(&q)?;
                 return store::update(dir, |d| {
                     let id = s(&q, "project")?;
+                    let project = d.get(id)?;
+                    if q["recycle"] == true {
+                        let root = path(project)?;
+                        ensure!(
+                            Path::new(s(&q, "expectedPath")?) == root,
+                            "Repository location changed. Reopen the project list."
+                        );
+                        ensure!(
+                            !d.projects
+                                .iter()
+                                .filter(|p| p.id != id)
+                                .filter_map(|p| p.path.as_ref())
+                                .any(|p| p.starts_with(root)),
+                            "Another registered checkout is inside this folder. Keep local files instead."
+                        );
+                        ensure!(
+                            self.terminal.lock().unwrap().is_none(),
+                            "End the terminal session before moving files."
+                        );
+                        store::recycle_checkout(root, dir)?;
+                    }
                     d.projects.retain(|p| p.id != id);
+                    for plan in d
+                        .plans
+                        .values_mut()
+                        .filter(|p| p.project.as_deref() == Some(id))
+                    {
+                        plan.project = None;
+                        plan.revision += 1;
+                    }
                     Ok(json!(d))
                 });
             }
@@ -316,7 +346,20 @@ impl Service {
             }
             "catalog" => return Ok(json!(catalog()?)),
             "usage" => return usage(s(&q, "command")?),
-            "device" => return github::device(q["code"].as_str()),
+            "deviceConfigured" => return Ok(json!(github::configured_id().is_some())),
+            "device" | "tokenLogin" => {
+                let result = if op == "device" {
+                    github::device(q["code"].as_str(), q["clientId"].as_str())?
+                } else {
+                    github::save_login(s(&q, "token")?)?
+                };
+                if result["connected"] == true {
+                    self.cache.lock().unwrap().clear();
+                    self.reviews.lock().unwrap().clear();
+                    self.preview.lock().unwrap().take();
+                }
+                return Ok(result);
+            }
             "disconnect" => {
                 self.cache.lock().unwrap().clear();
                 self.reviews.lock().unwrap().clear();
