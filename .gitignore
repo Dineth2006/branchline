@@ -1,0 +1,9 @@
+.tools/
+target/
+gen/
+*.log
+.env
+node_modules/
+ui/xterm.*
+dist/
+ui/assets/

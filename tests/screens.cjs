@@ -1,0 +1,231 @@
+const { chromium } = require("playwright-core"),
+  path = require("path"),
+  assert = require("node:assert/strict"),
+  fs = require("node:fs");
+(async () => {
+  const browser = await chromium.launch({ channel: "msedge", headless: true });
+  try {
+    const page = await browser.newPage({
+        viewport: { width: 1360, height: 900 },
+      }),
+      errors = [];
+    page.on("pageerror", (e) => errors.push(String(e)));
+    await page.addInitScript(() => {
+      const names = [
+        "Atlas Platform",
+        "Relay API",
+        "Beacon Web",
+        "Orbit Design System",
+      ];
+      const now = Date.now() / 1000;
+      const projects = names.map((title, i) => ({
+        id: String(i),
+        path: "C:\\Test\\" + title,
+        github: "northstar-labs/" + title.toLowerCase().replaceAll(" ", "-"),
+        opened: now - [120, 3600, 86400, 259200][i],
+      }));
+      const db = {
+        projects,
+        mode: "hybrid",
+        plans: {
+          p: {
+            id: "p",
+            title: "Release 2.8 plan",
+            schema: 1,
+            release: "Release 2.8",
+            project: "0",
+            revision: 1,
+            items: ["release/2.8", "feature/usage-export", "docs/rollout"].map(
+              (name, i) => ({
+                id: String(i + 1),
+                name,
+                owner: i === 2 ? null : "Maya Chen",
+                base: i === 0 ? "main" : "develop",
+                date: "2027-10-02",
+                notes: i
+                  ? "Prepare changes."
+                  : "Cut the release branch from main once the planned work is ready.",
+                dependencies: [],
+              }),
+            ),
+          },
+        },
+      };
+      const rows = [],
+        refs = {};
+      let count = 0;
+      for (const [lane, n, start, parent] of [
+        [0, 13, 0, null],
+        [1, 9, 3, "0-2"],
+        [2, 6, 6, "1-1"],
+        [3, 5, 7, "1-3"],
+      ]) {
+        const name = [
+          "main",
+          "develop",
+          "feature/auth-refresh",
+          "fix/rate-limit",
+        ][lane];
+        for (let i = 0; i < n; i++) {
+          const id = lane + "-" + i,
+            tip = i === n - 1;
+          rows.push({
+            id,
+            lane,
+            parents: i ? [lane + "-" + (i - 1)] : parent ? [parent] : [],
+            time: now - 6 * 86400 + (start + i) * 43200,
+            labels: tip ? ["refs/heads/" + name] : [],
+            author: "Maya Chen",
+            subject: "Merge auth refresh",
+          });
+          if (tip) refs["refs/heads/" + name] = id;
+        }
+      }
+      rows.sort((a, b) => b.time - a.time);
+      window.__TAURI__ = {
+        core: {
+          invoke: async (_, { op, q }) => {
+            if (op === "tokenLogin") {
+              if (q.token !== "fixture-valid") throw Error("GitHub 401");
+              return { connected: true, login: "fixture" };
+            }
+            const r = {
+              deviceConfigured: false,
+              chooseFolder: projects[0].path,
+              localRemotes: [projects[0].github],
+              register: projects[0],
+              state: db,
+              opened: db,
+              authState: true,
+              projectPreview: { history: { rows } },
+              summary: {
+                commits: 148,
+                active: 12,
+                branches: 12,
+                contributors: 9,
+              },
+              snapshot: {
+                refs,
+                head: "0-12",
+                branch: "refs/heads/main",
+                remotes: ["origin"],
+                fetchHeadModified: new Date(Date.now() - 120000).toISOString(),
+              },
+              graph: { rows },
+              overview: { open: 6, merged: 5, pulls: [] },
+              inspect: {
+                id: q.id,
+                author: ["Maya", "a@b", "today"],
+                committer: ["Maya", "a@b", "today"],
+                parents: [],
+                message:
+                  "Merge auth refresh\n\nMerge token rotation and session refresh updates into main.",
+              },
+              compare: q.file
+                ? { patch: "@@ -1 +1 @@\n-old\n+new" }
+                : {
+                    base: "before",
+                    target: "after",
+                    files: [
+                      { path: "hello", added: 1, deleted: 1, status: "M" },
+                    ],
+                  },
+              validate: {},
+              save: { ...q.plan, revision: 2 },
+            };
+            if (!(op in r)) throw Error("Unexpected API request " + op);
+            return structuredClone(r[op]);
+          },
+        },
+      };
+    });
+    await page.goto(
+      require("node:url").pathToFileURL(path.resolve("ui/index.html")).href,
+    );
+    const click = async (a) =>
+      page
+        .locator('[data-act="' + a + '"]:visible')
+        .first()
+        .click({ timeout: 3000 });
+    async function capture(name) {
+      await page.evaluate(() => document.fonts.ready);
+      await page.waitForTimeout(140);
+      await page.screenshot({ path: ".tools/" + name + ".png" });
+      const over = await page.evaluate(() =>
+        [
+          ...document.querySelectorAll(
+            "main,.board,.identity,.tools,.workspace,.legend,.projecthead",
+          ),
+        ]
+          .filter((el) => el.scrollWidth > el.clientWidth + 2)
+          .map((n) => n.className),
+      );
+      assert.deepEqual(over, [], name + " horizontal overflow " + over);
+    }
+    await page.locator(".current").waitFor({ timeout: 4000 });
+    await capture("picker");
+    await click("forget");
+    assert.equal(await page.inputValue("#removalMode"), "keep");
+    await page.selectOption("#removalMode", "recycle");
+    await click("confirmRemoval");
+    await page.locator('#ask [value="cancel"]').click();
+    await click("close");
+    assert.equal(await page.locator(".repo").count(), 4);
+    await click("settings");
+    await click("login");
+    await page.fill("#githubToken", "fixture-invalid");
+    await click("tokenLogin");
+    await page.waitForSelector("#issue:not([hidden])", { timeout: 3000 });
+    assert.equal(await page.inputValue("#githubToken"), "");
+    await page.fill("#githubToken", "fixture-valid");
+    await click("tokenLogin");
+    await page.waitForSelector("#panel", { state: "hidden", timeout: 3000 });
+    assert.match(await page.textContent("#toast"), /@fixture/);
+    await click("theme");
+    await capture("picker-dark");
+    await click("theme");
+    await click("addProject");
+    await click("local");
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#slug")?.value ===
+        "northstar-labs/atlas-platform",
+      null,
+      { timeout: 3000 },
+    );
+    assert.equal(await page.inputValue("#folder"), "C:\\Test\\Atlas Platform");
+    await click("register");
+    await page.waitForSelector(".board canvas", { timeout: 3000 });
+    await capture("repo");
+    await click("theme");
+    await capture("repo-dark");
+    await click("theme");
+    await click("details");
+    await page.waitForSelector(".diff", { timeout: 3000 });
+    await click("split");
+    await click("close");
+    await click("planning");
+    await capture("plan");
+    await click("theme");
+    await capture("plan-dark");
+    await click("addBranch");
+    await page.fill("#itemName", "demo/new");
+    await click("commitItem");
+    await click("save");
+    await page.setViewportSize({ width: 740, height: 650 });
+    await capture("narrow");
+    await click("repo");
+    await capture("smallrepo");
+    await click("home");
+    await capture("smallpicker");
+    assert.deepEqual(errors, []);
+    console.log(
+      "Reference viewports, narrow windows, themes, details, comparison and draft checks passed",
+    );
+  } finally {
+    await browser.close();
+  }
+})().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});
