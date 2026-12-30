@@ -642,7 +642,19 @@ main {
   border-radius: 50%;
 }
 .key.selected:before {
+  box-shadow:
+    0 0 0 2px var(--rail),
+    0 0 0 3px #74e2c0;
+}
+.key.commit:before,
+.key.selected:before {
   background: #74e2c0;
+}
+.board .plot:not(:has(.split)) {
+  background:
+    linear-gradient(#ffffff08 1px, transparent 1px),
+    linear-gradient(90deg, #ffffff08 1px, transparent 1px);
+  background-size: 64px 64px;
 }
 .plot,
 .preview .stage {
@@ -859,6 +871,76 @@ dd {
 .badge.count {
   color: var(--soft);
   background: #29394c;
+}
+#branchKey {
+  position: relative;
+  z-index: 3;
+  padding-block: 8px;
+}
+#branchCount {
+  display: inline-block;
+  min-height: 26px;
+  vertical-align: middle;
+}
+#branchCount[aria-expanded="true"] {
+  color: white;
+  background: #384d66;
+}
+#branchColors {
+  position: absolute;
+  top: calc(100% - 4px);
+  left: -8px;
+  width: min(304px, 54vw);
+  max-height: min(310px, 40vh);
+  overflow: auto;
+  padding: 6px;
+  background: #172334;
+  border: 1px solid #3a4e66;
+  box-shadow: 0 12px 32px #050c1870;
+  border-radius: 10px;
+}
+#branchColors button {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  font:
+    12px Plex,
+    monospace;
+  color: #edf4ff;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-height: 28px;
+  padding: 5px 10px;
+}
+#branchColors button::before {
+  content: "";
+  flex: none;
+  width: 22px;
+  height: 12px;
+  background:
+    radial-gradient(circle, var(--branch) 4px, transparent 4.5px),
+    linear-gradient(var(--branch), var(--branch)) center / 100% 2px no-repeat;
+}
+#branchColors button:is(:hover, :focus-visible) {
+  background: #29394c;
+  color: var(--branch);
+}
+#branchColors small {
+  margin-left: auto;
+  color: #adbed2;
+  white-space: nowrap;
+  font:
+    11px Inter,
+    sans-serif;
+}
+#branchColors button[aria-disabled="true"] {
+  cursor: default;
+}
+@media (max-width: 1150px) {
+  #branchCount span {
+    display: none;
+  }
 }
 .badge.draft,
 .notice.draft {

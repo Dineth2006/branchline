@@ -284,6 +284,45 @@ const { chromium } = require("playwright-core"),
     await click("close");
     await click("theme");
     await capture("repo-dark");
+    const badge = page.locator("#branchCount");
+    await badge.hover({ timeout: 3000 });
+    const keyRows = page.locator("#branchColors button");
+    assert.equal(await keyRows.count(), 4);
+    const swatches = await keyRows.evaluateAll((items) =>
+      items.map((item) => item.style.getPropertyValue("--branch")),
+    );
+    assert.equal(new Set(swatches).size, 4);
+    await capture("branch-colors");
+    await keyRows.nth(1).hover({ timeout: 3000 });
+    assert.equal(
+      await page.evaluate(() => graph.highlight),
+      "refs/heads/develop",
+    );
+    await keyRows.nth(1).click();
+    assert.equal(await page.evaluate(() => graph.options.selected), "1-8");
+    assert.equal(await page.locator("#branchColors").isVisible(), false);
+    await badge.focus();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Escape");
+    assert.equal(await badge.getAttribute("aria-expanded"), "false");
+    await page.mouse.move(5, 5);
+    await click("filters");
+    await click("pickNone");
+    await page.locator('#items input[value="refs/heads/develop"]').check();
+    await click("setFilters");
+    await page.waitForSelector(".board canvas", { timeout: 3000 });
+    await badge.hover();
+    assert.equal(await keyRows.locator("small").count(), 3);
+    assert.equal(
+      await page.evaluate(
+        () => graph.layout.nodes.find((n) => n.id === "1-8").color,
+      ),
+      swatches[1],
+    );
+    await click("filters");
+    await click("pickAll");
+    await click("setFilters");
+    await page.waitForSelector(".board canvas", { timeout: 3000 });
     const lanes = await page.evaluate(() => {
       const fixture = [
         [

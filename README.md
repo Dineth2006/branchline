@@ -4,7 +4,9 @@ Branchline is a Windows desktop app for exploring Git history and planning branc
 
 ## Explore a repository
 
-![Repository view with four named lanes, commit details and weekly activity](./resources/screenshots/repo-dark.png)
+![Repository view with a color key for four branches, commit details and weekly activity](./resources/screenshots/repo-dark.png)
+
+Hover over the **branch count** or focus it with Tab to see the color key. Hover over a name or use the arrow keys to highlight its path. Click a name or press Enter to select its latest loaded tip. Escape closes the key. Filtered branches and tips outside the loaded history are marked in the list.
 
 Each point is a commit. Follow the lines from left to right to trace parent relationships. Hover for a summary or select a point for details and file comparisons. Screenshots use sample data.
 

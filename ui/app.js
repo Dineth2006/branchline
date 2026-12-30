@@ -516,9 +516,89 @@ async function refresh(more = false) {
     renderProject();
   }
 }
+function bindBranchKey(swatches) {
+  const key = $("branchKey"),
+    trigger = $("branchCount"),
+    list = $("branchColors");
+  const highlight = (ref) => {
+    if (!graph || graph.highlight === ref) return;
+    graph.highlight = ref;
+    graph.schedule();
+  };
+  function show() {
+    if (!list.hidden) return;
+    if (!list.childElementCount) {
+      const included = new Set(filter);
+      const loaded = new Set(rows.map((r) => r.id));
+      for (const [ref, color] of swatches) {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.style.setProperty("--branch", color);
+        const visible = !included.size || included.has(ref);
+        const available = loaded.has(snap.refs[ref]);
+        item.textContent = refLabel(ref);
+        if (!visible || !available) {
+          const note = document.createElement("small");
+          note.textContent = !visible ? "Filtered" : "Tip outside view";
+          item.append(note);
+          item.setAttribute("aria-disabled", "true");
+        }
+        item.onpointerenter = item.onfocus = () =>
+          highlight(visible && available ? ref : null);
+        item.onclick = () => {
+          if (!visible || !available || !graph) return;
+          hide();
+          graph.options.selected = selected = snap.refs[ref];
+          graph.locate(selected);
+          renderSide();
+          graph.canvas.focus({ preventScroll: true });
+        };
+        list.append(item);
+      }
+    }
+    list.hidden = false;
+    trigger.setAttribute("aria-expanded", "true");
+  }
+  function hide() {
+    list.hidden = true;
+    trigger.setAttribute("aria-expanded", "false");
+    highlight(null);
+  }
+  key.onpointerenter = show;
+  trigger.onfocus = show;
+  trigger.onclick = show;
+  key.onpointerleave = () => {
+    if (!list.contains(document.activeElement)) hide();
+  };
+  key.onfocusout = (e) => {
+    if (!key.contains(e.relatedTarget)) hide();
+  };
+  key.onkeydown = (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      trigger.focus();
+      hide();
+    }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      show();
+      const next =
+        e.key === "ArrowDown"
+          ? e.target.nextElementSibling
+          : e.target.previousElementSibling;
+      (next && next !== list
+        ? next
+        : e.key === "ArrowDown"
+          ? list.firstElementChild
+          : list.lastElementChild
+      )?.focus();
+    }
+  };
+}
 function renderProject() {
   const planning = screen === "plan",
     title = proj ? label(proj) : plan.title;
+  const swatches = branchColors(branchNames());
   header();
   footer();
   graph?.destroy();
@@ -527,7 +607,7 @@ function renderProject() {
     `<div class="project"><div class="projecthead"><div class="between identity"><div class="line grow">${ib("home", "arrow-left", "Back to projects")}<span class="folder">${icon("branch")}</span><div class="grow"><h2 class="truncate">${esc(title)}</h2><div class="truncate mono">${esc(proj ? subtitle(proj) : "Unbound local draft")}</div></div></div><div class="cluster">${planning ? ib("planMenu", "ellipsis", "Plan actions") + btn("save", "Save draft", "", "primary") : liveButtons}</div></div>
  <div class="between modebar"><div class="line">${btn("repo", "Repository view", "activity", planning ? "" : "chosen")}${btn("planning", "Planning mode", "branch", planning ? "chosen" : "")}</div><span class="line status"><i class="dot ${planning ? "amber" : ""}"></i>${planning ? "Draft sandbox" : proj?.path ? "Live repository" : "GitHub repository"}</span></div></div>
  <div class="workspace"><div class="board">
- <div class="tools between"><div class="line grow title">${icon("branch")}${planning ? `<button class="text truncate" data-act="planMenu">${esc(plan.title)} ${icon("chevron-down")}</button><span class="badge draft">Draft</span>` : `Branch graph <span class="badge count">${filter.length || branchNames().length} of ${branchNames().length} branches</span>`}</div>
+ <div class="tools between"><div class="line grow title">${icon("branch")}${planning ? `<button class="text truncate" data-act="planMenu">${esc(plan.title)} ${icon("chevron-down")}</button><span class="badge draft">Draft</span>` : `Branch graph <div id="branchKey"><button type="button" id="branchCount" class="badge count" aria-expanded="false" aria-controls="branchColors" ${swatches.size ? "" : "disabled"}>${filter.length || swatches.size} of ${swatches.size}<span> branches</span></button><div id="branchColors" role="group" aria-label="Branch colors" hidden></div></div>`}</div>
  <div class="line">${planning ? btn("addBranch", "Add planned branch", "plus", "primary") : btn("dates", periodName(), "clock-3") + btn("filters", "Filter branches", "list-filter")}</div></div>
  <div class="plot"><div class="ticks ${planning ? "split" : ""}">${planning ? "<span>Base repository</span><span>Proposed work</span>" : ""}</div>
  <div class="stage"><canvas tabindex="0" aria-label="Branch graph. Use arrow keys to move and Enter for details"></canvas><div class="hint" hidden></div></div>
@@ -536,7 +616,17 @@ function renderProject() {
  <div class="line">${ib("list", "list", "Accessible list") + ib("out", "minus", "Zoom out") + btn("reset", "100%", "", "outline", "", "Reset zoom") + ib("in", "plus", "Zoom in") + ib("fit", "maximize", "Fit graph")}</div></div>
  </div><aside class="sidebar stack" id="side"></aside></div></div>`;
   const stage = document.querySelector(".board .stage");
-  const plotRows = activeRows();
+  if (!planning && swatches.size) bindBranchKey(swatches);
+  const included = new Set(filter);
+  const plotRows =
+    !planning && included.size
+      ? rows.map((row) => ({
+          ...row,
+          labels: row.labels.filter(
+            (ref) => !isBranch(ref) || included.has(ref),
+          ),
+        }))
+      : activeRows();
   if (!planning && !plotRows.length) {
     const remote = !proj?.path;
     const msg = loading
@@ -554,6 +644,7 @@ function renderProject() {
     graph = new BranchCanvas(stage, {
       rows: plotRows,
       refs: snap.refs,
+      swatches,
       plan: planning ? plan : null,
       selected: planning ? selectedPlan : selected,
       view: (views[screen] ??= {}),
