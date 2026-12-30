@@ -2,6 +2,8 @@
     all(windows, not(any(debug_assertions, feature = "smoke-test"))),
     windows_subsystem = "windows"
 )]
+#[cfg(all(feature = "desktop", windows))]
+mod update;
 #[cfg(feature = "desktop")]
 #[tauri::command]
 async fn request(
@@ -64,6 +66,41 @@ async fn request(
             "inspect" | "compare" | "visit" => (),
             _ => return Err("This comparison window is read-only.".into()),
         }
+    }
+    if op == "version" {
+        return Ok(serde_json::json!(env!("CARGO_PKG_VERSION")));
+    }
+    #[cfg(windows)]
+    if matches!(op.as_str(), "checkUpdate" | "installUpdate") && window.label() == "main" {
+        use tauri::Manager;
+        #[cfg(any(debug_assertions, feature = "smoke-test"))]
+        if std::env::args().any(|a| a == "--smoke-test") {
+            return Ok(serde_json::json!({"current":env!("CARGO_PKG_VERSION")}));
+        }
+        let install = op == "installUpdate";
+        let version = if install {
+            if app.webview_windows().len() > 1 || service.has_active_work() {
+                return Err(
+                    "Close comparison windows and finish Git operations before updating.".into(),
+                );
+            }
+            Some(q["version"].as_str().ok_or("Missing version")?.to_owned())
+        } else {
+            None
+        };
+        let cache = app
+            .path()
+            .app_cache_dir()
+            .map_err(|e| e.to_string())?
+            .join("updates");
+        let result = tauri::async_runtime::spawn_blocking(move || update::run(version, &cache))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("{e:#}"))?;
+        if install {
+            app.exit(0);
+        }
+        return Ok(result);
     }
     if op == "saveExport" {
         return save_export(q).await;
@@ -158,6 +195,10 @@ fn main() {
         use tauri::Manager;
         tauri::Builder::default()
             .setup(|app| {
+                #[cfg(windows)]
+                if let Ok(cache) = app.path().app_cache_dir() {
+                    let _ = std::fs::remove_file(cache.join("updates/Branchline-Setup.exe"));
+                }
                 let dir = app.path().app_local_data_dir()?;
                 #[cfg(any(debug_assertions, feature = "smoke-test"))]
                 let dir = if std::env::args().any(|a| a == "--smoke-test") {

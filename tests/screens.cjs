@@ -92,6 +92,13 @@ const { chromium } = require("playwright-core"),
       window.__TAURI__ = {
         core: {
           invoke: async (_, { op, q }) => {
+            if (op === "version") return "0.1.1";
+            if (op === "checkUpdate")
+              return window.updateFixture || { current: "0.1.1" };
+            if (op === "installUpdate") {
+              window.installRequest = q;
+              throw Error("Invalid Branchline update signature");
+            }
             if (op === "projectPreview" && window.delayProject === q.project) {
               await new Promise((resolve) => (window.finishPreview = resolve));
               return { history: { rows: [] } };
@@ -244,6 +251,34 @@ const { chromium } = require("playwright-core"),
     await page.locator('#ask [value="cancel"]').click();
     await click("close");
     assert.equal(await page.locator(".repo").count(), 4);
+    await click("settings");
+    await click("checkUpdate");
+    assert.match(await page.textContent("#updateStatus"), /up to date/);
+    await click("close");
+    await page.evaluate(async () => {
+      window.updateFixture = { version: "0.1.2", notes: "New <features>" };
+      await startUpdates();
+    });
+    assert.match(await page.textContent("#panel"), /New <features>/);
+    await click("laterUpdate");
+    await page.evaluate(() => startUpdates());
+    assert.equal(await page.locator("#panel").isVisible(), false);
+    await click("settings");
+    await click("checkUpdate");
+    await click("installUpdate");
+    assert.equal(
+      await page.evaluate(() => window.installRequest.version),
+      "0.1.2",
+    );
+    assert.match(
+      await page.textContent("#panel"),
+      /Invalid Branchline update signature/,
+    );
+    await click("close");
+    await page.evaluate(() => {
+      availableUpdate = null;
+      window.updateFixture = null;
+    });
     await click("settings");
     await click("login");
     await click("visit");

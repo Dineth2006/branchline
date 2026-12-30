@@ -113,6 +113,16 @@ Credentials are verified with GitHub and saved in Windows Credential Manager. A 
 
 See [backend permissions](./resources/backend.md#github-management-without-cloning). Remote Git credentials can differ from the API identity. Drafts, preferences and projects live in `%LOCALAPPDATA%\dev.branchline.desktop\workspace.json`. Forget leaves drafts and repository files intact.
 
+## Windows installation and updates
+
+Starting with v0.1.1, download the Windows x64 setup executable from [Releases](https://github.com/Dineth2006/branchline/releases). If you use the original portable v0.1.0, close it and run setup once. Launch the installed copy from Start afterwards. The old portable executable stays in place. Both copies use the same local workspace.
+
+Setup installs under `%LOCALAPPDATA%\Programs\Branchline`, adds a Start menu shortcut and offers a desktop shortcut. Git for Windows and WebView2 are required. You can remove the app through Windows Settings → Apps → Installed apps. This leaves your repositories, workspace and saved credentials alone. Disconnect first if you want to clear saved credentials.
+
+Branchline checks GitHub for a newer stable release on startup. **Update now** downloads the installer, verifies it against a signed manifest and restarts the app. **Remind me later** defers startup prompts for 24 hours. Use **Workspace settings → Check for updates** at any time, or disable automatic checks and save settings. Save drafts and close terminals and comparison windows before installing.
+
+Update verification uses a Branchline signing key. The installer currently lacks a Windows Authenticode certificate, so Windows may show an unknown publisher warning. See the [release guide](./resources/windows-release.md) for how to sign and publish updates.
+
 ## Development
 
 See the [Phase 5 verification report](./resources/phase-5.md) for Windows test results, performance measurements and remaining release checks.
@@ -129,6 +139,8 @@ This workspace includes an isolated Rust toolchain under ignored `.tools`. On a 
 | `./scripts/dev.ps1 release-smoke` | Optimized desktop smoke test. Run `build` afterwards to replace the instrumented executable before distribution. |
 | `./scripts/dev.ps1 scale` | Build and remove synthetic 100k and 1M histories. Allow time and disk space |
 | `./scripts/dev.ps1 build` | Produce target/release/branchline.exe |
+| `./scripts/installer.ps1` | Build and test the per-user Windows installer |
+| `./scripts/installer.ps1 -Sign` | Build setup and verify its signed update manifest on the signing account |
 | `./scripts/measure-idle.ps1` | Sample the release application and its WebView processes, then close the test instance |
 
 [Phase 3 verification](./resources/phase-3.md) · [UI specification](./resources/ui.md) · [Backend specification](./resources/backend.md) · [Decisions](./resources/phase-2.md)
