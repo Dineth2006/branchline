@@ -90,6 +90,17 @@ const { chromium } = require("playwright-core"),
               return { connected: true, login: "fixture" };
             }
             const r = {
+              catalog: [
+                "checkout",
+                "status",
+                "cherry-pick",
+                "branch",
+                "stash",
+                "push",
+                "pull",
+              ],
+              usage: { options: [], help: "Test command" },
+              prepare: { directory: projects[0].path },
               deviceConfigured: false,
               chooseFolder: projects[0].path,
               localRemotes: [projects[0].github],
@@ -197,6 +208,43 @@ const { chromium } = require("playwright-core"),
     await click("register");
     await page.waitForSelector(".board canvas", { timeout: 3000 });
     await capture("repo");
+    await click("repoMenu");
+    await capture("actions");
+    const search = page.locator("#actionSearch");
+    await search.fill("checkout");
+    await search.press("Enter");
+    await page.selectOption("#param-branch", "develop", { timeout: 3000 });
+    await click("reviewAction");
+    assert.match(await page.textContent("#ask"), /switch.*develop/);
+    await page.locator('#ask [value="cancel"]').click();
+    await click("advancedGit");
+    assert.equal(await page.inputValue("#arg0"), "develop");
+    await click("backActions");
+    assert.equal(await search.inputValue(), "checkout");
+    await page.locator('[data-act="category"][data-id="Stash"]').click();
+    assert.match(await page.textContent("#matches"), /Pop latest stash/);
+    await search.fill("zzzzzzzz");
+    await search.press("Enter");
+    assert.match(await page.textContent("#matches"), /No matches/);
+    await search.fill("stash");
+    await search.press("ArrowDown");
+    assert.equal(
+      await page.locator("#matches .highlight").getAttribute("data-id"),
+      "1",
+    );
+    await search.fill("git stash pop");
+    await search.press("Enter");
+    assert.equal(await page.textContent("#liveCommand"), "git stash pop");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Control+k");
+    await page.locator('[data-act="category"][data-id="All commands"]').click();
+    await search.fill("git cherry-pick");
+    await search.press("Enter");
+    assert.equal(
+      await page.inputValue("#cmd", { timeout: 3000 }),
+      "cherry-pick",
+    );
+    await click("close");
     await click("theme");
     await capture("repo-dark");
     await click("theme");
@@ -216,6 +264,15 @@ const { chromium } = require("playwright-core"),
     await capture("narrow");
     await click("repo");
     await capture("smallrepo");
+    await click("repoMenu");
+    await capture("small-actions");
+    assert.equal(
+      await page
+        .locator("#panel")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+      true,
+    );
+    await click("close");
     await click("home");
     await capture("smallpicker");
     assert.deepEqual(errors, []);

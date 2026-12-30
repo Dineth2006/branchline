@@ -282,71 +282,6 @@ function list() {
   );
   filterList();
 }
-function repoMenu() {
-  const local = proj.path,
-    gui = local && db.mode !== "terminal";
-  modal(
-    "Repository actions",
-    (!local
-      ? listing(
-          "attach",
-          "",
-          "Locate local repository",
-          "Use an existing checkout of " + proj.github,
-          "folder-open",
-        )
-      : "") +
-      (local
-        ? listing(
-            "git",
-            "",
-            "Git controls",
-            db.mode || "Hybrid",
-            "square-terminal",
-          ) +
-          listing(
-            "status",
-            "",
-            "Working tree & stashes",
-            "Review local changes",
-            "list",
-          ) +
-          listing(
-            "compare",
-            "",
-            "Compare revisions",
-            "Select any two commits or branches",
-            "arrow-up-down",
-          )
-        : "") +
-      (gui
-        ? listing(
-            "index",
-            "",
-            "Build commit index",
-            "Speed up history queries on large repositories",
-            "history",
-          )
-        : "") +
-      (proj.github
-        ? listing("pulls", "", "Pull requests", proj.github, "git-pull-request")
-        : "") +
-      listing(
-        "manageProject",
-        proj.id,
-        "Manage repository",
-        "Locate folder or link GitHub",
-        "folder",
-      ) +
-      listing(
-        "refreshSummary",
-        "",
-        "Refresh",
-        "Reload repository data",
-        "refresh-cw",
-      ),
-  );
-}
 function commitMenu(id) {
   const gui = proj.path && db.mode !== "terminal";
   modal(
@@ -525,31 +460,6 @@ async function changes() {
     "wide",
   );
 }
-let commandList;
-async function gitPanel(cmd = "", preset = []) {
-  if (db.mode === "terminal") return shell();
-  const token = modal(
-    "Git controls",
-    info("Reading installed commands…"),
-    "wide",
-  );
-  commandList ??= await raw("catalog");
-  if (token !== modalId) return;
-  modal(
-    "Git controls",
-    `<div class="between"><p>${commandList.length} available commands</p>${db.mode === "graphical" ? "" : btn("shell", term ? "Resume terminal" : "Terminal", "square-terminal")}</div>
- <div class="two">${field("Search", "cmdSearch", "", "Filter commands") + choose("Command", "cmd", commandList, cmd || "status")}</div>
- <div id="cmdForm" class="stack"></div>`,
-    "wide",
-  );
-  $("cmdSearch").oninput = () => {
-    const names = commandList.filter((c) => c.includes(val("cmdSearch")));
-    $("cmd").innerHTML = options(names, val("cmdSearch"));
-    $("cmd").onchange();
-  };
-  $("cmd").onchange = () => guard(() => commandForm([]));
-  await commandForm(preset);
-}
 async function commandForm(preset) {
   const cmd = val("cmd"),
     ref = $("cmdForm");
@@ -591,9 +501,8 @@ function args() {
     ...Array.from($("arguments").querySelectorAll("input"), (n) => n.value),
   ].filter(Boolean);
 }
-async function execute() {
-  const a = args(),
-    preview = await call("prepare", { args: a });
+async function execute(a = args()) {
+  const preview = await call("prepare", { args: a });
   const text = [
     preview.directory,
     "git " + a.map((x) => JSON.stringify(x)).join(" "),
@@ -616,6 +525,7 @@ async function runJob(op, q = {}) {
   );
   const r = await call(op, { ...q, confirmed: true, request });
   const result = r.result || r;
+  lastOutput = { project: proj.id, result };
   modal(
     result.ok ? "Git completed" : "Git needs attention",
     `<pre>${esc([result.stdout, result.stderr, result.truncated ? "Output truncated" : ""].filter(Boolean).join("\n") || "Completed successfully.")}</pre>
@@ -857,6 +767,7 @@ Object.assign(actions, {
    ["Inspect", "Enter"],
    ["Zoom", "− / +"],
    ["Reset zoom", "0"],
+   ["Repository actions", "Ctrl + K"],
    ["Save plan", "Ctrl + S"],
    ["Close panel", "Escape"],
  ])}
@@ -1000,7 +911,6 @@ Object.assign(actions, {
       return selectNode(n, false);
     }
   },
-  repoMenu,
   context: commitMenu,
   details,
   compare: (id) => {
@@ -1033,7 +943,7 @@ Object.assign(actions, {
   visitCommit: (id) => visit(commitUrl(id)),
   git: (cmd) => gitPanel(cmd),
   arg: () => addArg(),
-  execute,
+  execute: () => execute(),
   interactive: () => shell(args()),
   shell: () => shell(),
   stop: async () => {

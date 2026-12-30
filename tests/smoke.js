@@ -90,7 +90,17 @@
     click("repo");
     await wait("repo", () => el("git"));
     click("git");
+    await wait("Action palette", () => el("pickAction"));
+    document
+      .querySelector('[data-act="category"][data-id="All commands"]')
+      .click();
+    await wait("Installed commands", () => el("pickAction"));
+    const search = document.getElementById("actionSearch");
+    search.value = "git status";
+    search.dispatchEvent(new Event("input"));
+    search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
     await wait("Git panel", () => el("execute"));
+    check(document.getElementById("cmd").value === "status", "command search");
     click("close");
     click("settings");
     set("mode", "terminal");

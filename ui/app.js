@@ -522,7 +522,7 @@ function renderProject() {
   header();
   footer();
   graph?.destroy();
-  const liveButtons = `${proj?.path ? ib("git", "square-terminal", "Git controls") : ""}${proj?.github ? ib("pulls", "git-pull-request", "Pull requests") : ""}${ib("repoMenu", "ellipsis", "Repository actions")}${proj?.path && db.mode !== "terminal" && snap.remotes?.length ? btn("fetch", "Fetch updates", "refresh-cw") : btn("refresh", "Refresh", "refresh-cw")}`;
+  const liveButtons = `${proj?.path ? ib("git", "square-terminal", "Git controls") : ""}${proj?.github ? ib("pulls", "git-pull-request", "Pull requests") : ""}${ib("repoMenu", "ellipsis", "Repository actions (Ctrl + K)")}${proj?.path && db.mode !== "terminal" && snap.remotes?.length ? btn("fetch", "Fetch updates", "refresh-cw") : btn("refresh", "Refresh", "refresh-cw")}`;
   $("main").innerHTML =
     `<div class="project"><div class="projecthead"><div class="between identity"><div class="line grow">${ib("home", "arrow-left", "Back to projects")}<span class="folder">${icon("branch")}</span><div class="grow"><h2 class="truncate">${esc(title)}</h2><div class="truncate mono">${esc(proj ? subtitle(proj) : "Unbound local draft")}</div></div></div><div class="cluster">${planning ? ib("planMenu", "ellipsis", "Plan actions") + btn("save", "Save draft", "", "primary") : liveButtons}</div></div>
  <div class="between modebar"><div class="line">${btn("repo", "Repository view", "activity", planning ? "" : "chosen")}${btn("planning", "Planning mode", "branch", planning ? "chosen" : "")}</div><span class="line status"><i class="dot ${planning ? "amber" : ""}"></i>${planning ? "Draft sandbox" : proj?.path ? "Live repository" : "GitHub repository"}</span></div></div>

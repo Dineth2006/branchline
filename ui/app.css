@@ -900,6 +900,56 @@ dialog::backdrop {
 dialog.wide {
   width: min(780px, 94vw);
 }
+.palette {
+  display: grid;
+  grid-template-columns: 176px minmax(0, 1fr);
+  gap: 18px;
+}
+.palette .groups {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-right: 1px solid var(--line);
+  padding-right: 12px;
+}
+.palette .groups button {
+  justify-content: flex-start;
+  min-height: 34px;
+  padding: 6px 10px;
+}
+#matches {
+  margin-top: 10px;
+  height: clamp(225px, 48vh, 410px);
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+#matches .item {
+  padding: 9px 12px;
+  border-radius: 7px;
+  border-color: transparent;
+}
+#matches .highlight {
+  background: var(--wash);
+  color: var(--accent);
+}
+@media (max-height: 720px), (max-width: 620px) {
+  .palette {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .palette .groups {
+    flex-direction: row;
+    flex-wrap: wrap;
+    border: 0;
+    padding: 0 0 5px;
+  }
+  .palette .groups button {
+    flex: none;
+  }
+  #matches {
+    height: 35vh;
+  }
+}
 dialog.drawer {
   margin: 0 0 0 auto;
   height: 100dvh;
