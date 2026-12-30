@@ -1,0 +1,38 @@
+# Branchline
+
+A Windows desktop Git explorer and branch planner. See [Phase 4 screenshots and verification](./resources/phase-4.md).
+
+## Open the desktop app
+
+Launch [Branchline.exe](./dist/Branchline.exe). This unsigned local build requires Git on PATH and Microsoft WebView2. Only open trusted projects. The app can make real Git and GitHub changes.
+
+1. Choose **Add repository** to open a local folder, clone a repository, initialize an empty folder, connect GitHub or plan without a repository. Link a GitHub owner/repository in **Manage repository** for hosted features.
+2. Open the workspace chip to set Hybrid, Graphical or Terminal only controls, choose a theme and enable low-resource mode.
+3. In **Repository view**, filter branches or change the date range. Drag to pan, use Ctrl + wheel to zoom and select the corner icon to fit the graph. Focus the canvas and use arrows and Enter for keyboard navigation. Select a commit to inspect its parents, compare revisions and open unified or side-by-side patches.
+4. In **Planning mode**, add a branch, choose a base and optionally set its owner, date, dependencies and pinned commit. Use the plan title menu to bind a project, edit details, duplicate, import or export. A future base must be resolved before creation. Mark dependencies complete explicitly.
+5. **Save draft** stores work locally. Choose **Review branches** in the plan menu to create local refs, publish existing local branches or create branches directly on GitHub. Each route requires a fresh preview. Imported copies clear project bindings and completion confirmations. Review free-text notes before sharing.
+6. Use the terminal icon for Git controls and the adjacent menu for changes, stashes, comparison and optional commit indexing. Native terminal and interactive sessions run with your user permissions and bypass graphical previews.
+7. Use the pull request icon to inspect, create and merge PRs for linked projects. GitHub writes can change a repository without a local clone.
+
+## Authentication and storage
+
+Local Git uses your configured SSH or HTTPS credentials. The API reads public data anonymously. For device sign-in, register a GitHub App with device flow enabled, install it on the intended repositories and provide its public client ID through `BRANCHLINE_CLIENT_ID` before launching. Enter the one-time code only on GitHub's device page. The app stores the access token in Windows Credential Manager. Sign in again when it expires. A process-level `GH_TOKEN` takes precedence over the saved login. Never put a token in a URL, plan, source file or chat. Clearing the saved login does not remove environment variables.
+
+See [backend permissions](./resources/backend.md#github-management-without-cloning). Remote Git credentials can differ from the API identity. Drafts, preferences and projects live in `%LOCALAPPDATA%\dev.branchline.desktop\workspace.json`. Forget leaves drafts and repository files intact.
+
+## Development
+
+This workspace includes an isolated Rust toolchain under ignored `.tools`. On a fresh checkout use stable Rust MSVC with rustfmt and Clippy, Visual Studio C++ build tools, Git, WebView2 and Node with npm. No global Rust settings are required by the workspace script.
+
+| PowerShell command | Purpose |
+| --- | --- |
+| `./scripts/dev.ps1 run` | Run the debug desktop window |
+| `./scripts/dev.ps1 check` | JavaScript syntax, Rust formatting and Clippy |
+| `./scripts/dev.ps1 test` | Offline integration suite using disposable repositories and mock GitHub responses |
+| `./scripts/dev.ps1 all` | Include installed Git form audit and anonymous GitHub reads |
+| `./scripts/dev.ps1 smoke` | Hidden WebView smoke test with isolated state |
+| `./scripts/dev.ps1 scale` | Build and remove synthetic 100k and 1M histories. Allow time and disk space |
+| `./scripts/dev.ps1 build` | Produce target/release/branchline.exe |
+| `./scripts/measure-idle.ps1` | Sample the release application and its WebView processes, then close the test instance |
+
+[Phase 3 verification](./resources/phase-3.md) · [UI specification](./resources/ui.md) · [Backend specification](./resources/backend.md) · [Decisions](./resources/phase-2.md)

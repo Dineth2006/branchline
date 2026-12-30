@@ -1,0 +1,106 @@
+(async () => {
+  if (
+    !window.__TAURI__ ||
+    !document.querySelector(".repo") ||
+    window.smokeStarted
+  )
+    return;
+  window.smokeStarted = true;
+  const send = (op, q = {}) =>
+    window.__TAURI__.core.invoke("request", { op, q });
+  let step = "init";
+  try {
+    const check = (state, name) => {
+      if (!state) throw Error(name);
+    };
+    const el = (act) => document.querySelector('[data-act="' + act + '"]');
+    const wait = async (name, fn) => {
+      step = name;
+      for (let i = 0; i < 180; i++) {
+        if (fn()) return;
+        await new Promise((r) => setTimeout(r, 40));
+      }
+      throw Error(
+        "Timed out " +
+          (document.getElementById("issue")?.textContent ||
+            document.getElementById("toast")?.textContent ||
+            ""),
+      );
+    };
+    const click = (id) => {
+      step = id;
+      el(id).click();
+    };
+    const set = (id, value) => (document.getElementById(id).value = value);
+    await window.loadTerminal();
+    check(typeof Terminal === "function", "xterm");
+    const d = await send("state");
+    const project = d.projects[0].id;
+    click("open");
+    await wait(
+      "commit point",
+      () => !!document.querySelector(".board canvas") && !!el("details"),
+    );
+    check(el("details").textContent === "hello", "wrong commit");
+    click("in");
+    check(el("reset").textContent === "125%", "zoom failed");
+    click("fit");
+    const canvas = document.querySelector(".board canvas");
+    canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    await wait("drawer", () => document.querySelector("#files h4"));
+    click("close");
+    click("planning");
+    click("addBranch");
+    set("itemName", "task/client");
+    set("owner", "Test person");
+    click("commitItem");
+    await wait("item", () => el("editBranch"));
+    click("save");
+    await wait("save", () =>
+      document.querySelector("#foot").textContent.includes("saved locally"),
+    );
+    const p = Object.values((await send("state")).plans)[0];
+    check(
+      p.items[0].owner === "Test person" && p.project === project,
+      "draft persistence",
+    );
+    check(
+      !Object.hasOwn(
+        (await send("snapshot", { project })).refs,
+        "refs/heads/task/client",
+      ),
+      "draft wrote Git",
+    );
+    click("planMenu");
+    click("routes");
+    await wait("routes", () => el("previewPlan"));
+    click("previewPlan");
+    await wait("preview", () => el("apply"));
+    click("apply");
+    await wait("created", () =>
+      document
+        .querySelector(".modalhead")
+        ?.textContent.includes("Branch results"),
+    );
+    check(
+      (await send("snapshot", { project })).refs["refs/heads/task/client"],
+      "no created branch",
+    );
+    click("close");
+    click("repo");
+    await wait("repo", () => el("git"));
+    click("git");
+    await wait("Git panel", () => el("execute"));
+    click("close");
+    click("settings");
+    set("mode", "terminal");
+    click("preferences");
+    await wait("settings", () => !document.querySelector("#panel").open);
+    check((await send("state")).mode === "terminal", "setting");
+    click("home");
+    await wait("project picker", () => el("open"));
+    await send("smoke_result", { ok: true });
+  } catch (e) {
+    await send("smoke_result", { ok: false, error: String(e), step });
+  }
+})();

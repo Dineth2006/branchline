@@ -1,0 +1,99 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+#[cfg(feature = "desktop")]
+#[tauri::command]
+async fn request(
+    app: tauri::AppHandle,
+    service: tauri::State<'_, std::sync::Arc<branchline::service::Service>>,
+    op: String,
+    q: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    #[cfg(debug_assertions)]
+    if op == "smoke_result" && std::env::args().any(|a| a == "--smoke-test") {
+        println!("Smoke result: {q}");
+        app.exit(if q["ok"] == true { 0 } else { 1 });
+        return Ok(q);
+    }
+    let _ = app;
+    if op == "chooseFolder" {
+        return Ok(serde_json::json!(
+            rfd::AsyncFileDialog::new()
+                .pick_folder()
+                .await
+                .map(|f| f.path().to_path_buf())
+        ));
+    }
+    if op == "visit" {
+        let url = q["url"].as_str().unwrap_or_default();
+        if !url.starts_with("https://github.com/") || url.contains(['\\', '\r', '\n', '"', ' ']) {
+            return Err("Expected a GitHub link".into());
+        }
+        open::that(url).map_err(|e| e.to_string())?;
+        return Ok(serde_json::Value::Null);
+    }
+    let core = service.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || core.request(&op, q).map_err(|e| format!("{e:#}")))
+        .await
+        .map_err(|e| e.to_string())?
+}
+fn main() {
+    #[cfg(feature = "desktop")]
+    {
+        use tauri::Manager;
+        tauri::Builder::default()
+            .setup(|app| {
+                let dir = app.path().app_local_data_dir()?;
+                #[cfg(debug_assertions)]
+                let dir = if std::env::args().any(|a| a == "--smoke-test") {
+                    let temp = tempfile::tempdir()?;
+                    let folder = temp.path().to_path_buf();
+                    let repo = folder.join("smoke");
+                    std::fs::create_dir(&repo)?;
+                    branchline::git::run(&repo, &["init", "-b", "main"], &[], true, 4096)?
+                        .checked()?;
+                    branchline::git::run(
+                        &repo,
+                        &[
+                            "-c",
+                            "user.name=Fixture",
+                            "-c",
+                            "user.email=test@example.invalid",
+                            "-c",
+                            "commit.gpgsign=false",
+                            "-c",
+                            "core.hooksPath=NUL",
+                            "commit",
+                            "--allow-empty",
+                            "-m",
+                            "hello",
+                        ],
+                        &[],
+                        true,
+                        4096,
+                    )?
+                    .checked()?;
+                    branchline::store::update(&folder, |d| d.register(Some(&repo), None, None))?;
+                    app.manage(temp);
+                    let window = app.get_webview_window("main").unwrap();
+                    window.hide()?;
+                    let handle = app.handle().clone();
+                    std::thread::spawn(move || {
+                        for _ in 0..120 {
+                            std::thread::sleep(std::time::Duration::from_millis(250));
+
+                            let _ = window.eval(include_str!("../tests/smoke.js"));
+                        }
+                        eprintln!("WebView smoke test timed out");
+                        handle.exit(1);
+                    });
+                    folder
+                } else {
+                    dir
+                };
+                app.manage(std::sync::Arc::new(branchline::service::Service::new(dir)));
+                Ok(())
+            })
+            .invoke_handler(tauri::generate_handler![request])
+            .run(tauri::generate_context!())
+            .expect("Start Branchline");
+    }
+}
