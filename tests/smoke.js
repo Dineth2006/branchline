@@ -17,7 +17,7 @@
     const wait = async (name, fn) => {
       step = name;
       for (let i = 0; i < 180; i++) {
-        if (fn()) return;
+        if (await fn()) return;
         await new Promise((r) => setTimeout(r, 40));
       }
       throw Error(
@@ -41,25 +41,65 @@
       "commit point",
       () => !!document.querySelector(".board canvas") && !!el("details"),
     );
-    check(el("details").textContent === "hello", "wrong commit");
+    check(
+      document.querySelector("#side h3").textContent === "hello",
+      "wrong commit",
+    );
     click("in");
     check(el("reset").textContent === "125%", "zoom failed");
     click("fit");
-    const canvas = document.querySelector(".board canvas");
-    canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
-    await wait("drawer", () => document.querySelector("#files h4"));
-    click("close");
+    check(!document.querySelector("#panel").open, "unexpected drawer");
+    for (let count = 1; count <= 2; count++) {
+      click("details");
+      await wait("drawer", () => document.querySelector("#files h4"));
+      click("openReview");
+      await wait(
+        "drawer released",
+        () => !document.querySelector("#panel").open,
+      );
+      await wait(
+        "review window " + count,
+        async () => (await send("smoke_reviews")) === count,
+      );
+    }
     click("planning");
+    click("toggleTimeline");
     click("addBranch");
     set("itemName", "task/client");
+    set("mergeTarget", document.getElementById("itemBase").value);
     set("owner", "Test person");
     click("commitItem");
     await wait("item", () => el("editBranch"));
+    document.querySelector('[data-node^="item:"] .addStep').click();
+    set("commitTitle", "Homepage");
+    click("saveMilestone");
+    document.querySelector(".commitStep input").click();
+    click("toggleTimeline");
+    check(document.querySelector(".phasePoint.merge"), "planned PR missing");
+    click("nextPhase");
+    set("itemName", "task/payments");
+    set("mergeTarget", document.getElementById("itemBase").value);
+    click("commitItem");
+    await wait(
+      "phase 2",
+      () => document.querySelectorAll(".phaseBar").length === 2,
+    );
     click("save");
     await wait("save", () =>
       document.querySelector("#foot").textContent.includes("saved locally"),
     );
     const p = Object.values((await send("state")).plans)[0];
+    check(
+      p.items[1].phase === 2 && p.items[1].mergeTarget === p.items[0].base,
+      "phase persistence",
+    );
+    document.querySelector(".phasePoint.branch:nth-of-type(2)").click();
+    click("close");
+    const milestone = p.canvas["item:" + p.items[0].id].commits[0];
+    check(
+      milestone.done && milestone.title === "Homepage",
+      "planned commit persistence",
+    );
     check(
       p.items[0].owner === "Test person" && p.project === project,
       "draft persistence",

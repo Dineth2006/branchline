@@ -8,7 +8,9 @@ Branchline is a Windows desktop app for exploring Git history and planning branc
 
 Hover over the **branch count** or focus it with Tab to see the color key. Hover over a name or use the arrow keys to highlight its path. Click a name or press Enter to select its latest loaded tip. Escape closes the key. Filtered branches and tips outside the loaded history are marked in the list.
 
-Each point is a commit. Follow the lines from left to right to trace parent relationships. Hover for a summary or select a point for details and file comparisons. Screenshots use sample data.
+Each point is a commit. Follow the lines from left to right to trace parent relationships. The default range is **All history**, loaded in pages. Hover for a summary, click to update the sidebar, then choose **View commit details** for comparisons. Screenshots use sample data.
+
+Use **Open in new window** beside **×** to detach a comparison. Select another commit in the graph and repeat to compare them side by side. Each window keeps its own revisions, selected file and diff layout. Drag the title bars or use **Win + ←** and **Win + →** to snap the windows into place. **Expand to popup** still gives you a larger view inside Branchline.
 
 ### Why three branches can show six references
 
@@ -20,9 +22,31 @@ Branchline starts at visible branch tips and follows first parents to assign lan
 
 ## Plan before creating branches
 
-![Planning view with proposed branches beside existing history](./resources/screenshots/plan.png)
+![A frontend branch with home-page and login commits merging back into main](./resources/screenshots/drag-merge.png)
 
-Dashed paths show proposed work. Assign owners and dependencies, export a draft for review, then choose whether to create branches locally or on GitHub.
+Planning opens on a horizontal `main` or `master` line. Hover over it to preview a point. Click an empty base line to create **Initial commit**. If the base already has history, click to name a planned commit.
+
+1. Drag a point above or below the line, release and name the new branch `frontend`.
+2. Click twice along the new line, naming the two points `home-page` and `login`.
+3. Drag the last point near the main line and release to plan a PR merge. Drag the resulting diamond into empty space to branch from the merged result.
+
+### Optional card view
+
+![Arrange the same plan as cards](./resources/screenshots/plan.png)
+
+Drag a branch card to move it. Drag its **+** socket onto empty space and choose **New branch** to fork from it. Drop the connection onto an existing planned branch to review a change of base. Drag the background to pan, scroll to zoom and use **Fit graph** to see the whole plan.
+
+For example, branch twice from `main` to plan `frontend` and `backend`. Choose **Planned commit** on `frontend` and enter **Homepage**. Check it off when finished or click its title to edit it. These milestones track progress manually. Saving the draft preserves positions and progress locally. Exported copies reset completion flags. Reviewing and creating branches never creates the planned commits.
+
+### Plan a release in phases
+
+![Phase 1 merges frontend and backend into main, then Phase 2 branches payments from the combined result](./resources/screenshots/timeline.png)
+
+1. Set the phase and planned PR target for each branch. New branches stay open until you plan a merge. You can also drag a planned branch’s **+** back to a live base in **Cards**.
+2. Choose **Graph** to see the whole draft. Circles mark branches and commits. Diamonds mark planned merges. Click a commit to edit it or a diamond to adjust the PR target.
+3. Choose **Start phase 2** to add the first branch after the phase 1 merges. **Add branch** adds another branch to the latest phase. Switch back to **Cards** to rearrange the same draft.
+
+The timeline models future merges. It never opens or merges a real PR. Branch creation uses actual Git refs, so wait for earlier PRs to land and update your checkout before creating the next phase locally.
 
 <details>
 <summary>Browse repository actions with Ctrl + K</summary>

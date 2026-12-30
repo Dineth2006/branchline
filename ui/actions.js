@@ -315,15 +315,15 @@ function commitMenu(id) {
 let comparison = null,
   diffFile,
   sideBySide = true;
-async function details(id) {
+async function details(id, seed = null) {
   const token = modal("Commit details", info("Loading commit…"), "drawer");
   const r =
     rows.find((c) => c.id === id)?.detail || (await call("inspect", { id }));
   if (token !== modalId) return;
   const [title, ...body] = r.message.split("\n");
-  modal(
+  const view = modal(
     "Commit details",
-    `<div class="between"><h2>${esc(title)}</h2>${ib("context", "ellipsis", "Commit actions", r.id)}</div>
+    `<div class="between"><h2>${esc(title)}</h2>${detached ? "" : ib("context", "ellipsis", "Commit actions", r.id)}</div>
  ${body.length ? `<p class="code">${esc(body.join("\n").trim())}</p>` : ""}
  <div class="line"><code class="grow">${esc(r.id)}</code>${ib("copy", "copy", "Copy commit ID", r.id)}</div>
  ${facts([
@@ -337,13 +337,58 @@ async function details(id) {
  <h3>Changes</h3>${comparisonFields(r.id, r.parents)}`,
     "drawer",
   );
-  await compare();
+  $("files").dataset.commit = r.id;
+  if (seed) restoreFields(seed);
+  await compare(seed?.file);
+  if (detached && view === modalId)
+    await raw("reviewTitle", {
+      title: detached.name + " · " + r.id.slice(0, 8) + " · " + title,
+    });
 }
+function restoreFields(seed) {
+  $("base").value = seed.base;
+  $("target").value = seed.target;
+  $("mergeBase").checked = seed.mergeBase;
+}
+async function loadReview(seed) {
+  proj = { id: seed.project, github: seed.github };
+  sideBySide = seed.sideBySide;
+  if (seed.commit) await details(seed.commit, seed);
+  else {
+    modal("Compare revisions", comparisonFields(), "drawer");
+    restoreFields(seed);
+    await compare(seed.file);
+    await raw("reviewTitle", { title: seed.name + " · " + seed.target });
+  }
+  if (!$("files")?.querySelector(".scroll")) return;
+  $("panel").scrollTop = seed.scroll;
+  $("patch").scrollTop = seed.patchScroll;
+  $("patch").scrollLeft = seed.patchLeft;
+  $("files").querySelector(".scroll").scrollTop = seed.filesScroll;
+}
+actions.openReview = async () => {
+  const current = modalId;
+  await call("openReview", {
+    name: label(proj),
+    github: proj.github,
+    commit: $("files").dataset.commit,
+    base: val("base"),
+    target: val("target"),
+    mergeBase: $("mergeBase").checked,
+    sideBySide,
+    file: $("diffTools").firstChild ? diffFile?.path : null,
+    scroll: $("panel").scrollTop,
+    patchScroll: $("patch").scrollTop,
+    patchLeft: $("patch").scrollLeft,
+    filesScroll: $("files").querySelector(".scroll")?.scrollTop || 0,
+  });
+  if (current === modalId) closePanel();
+};
 function comparisonFields(id = "", parents = []) {
   return `<div class="line"><label>Base<input list="parents" id="base" value="${esc(parents[0])}" placeholder="First parent"><datalist id="parents">${parents.map((p) => `<option value="${esc(p)}"></option>`).join("")}</datalist></label>${ib("swap", "arrow-up-down", "Swap revisions")}${field("Target", "target", id || "HEAD")}</div>
  <div class="between">${check("Compare from merge base", "mergeBase") + primary("runCompare", "Compare")}</div><div id="files"></div><div id="diffTools"></div><div id="patch"></div>`;
 }
-async function compare() {
+async function compare(preferredFile) {
   const token = modalId;
   $("files").textContent = "Comparing…";
   $("patch").replaceChildren();
@@ -362,7 +407,13 @@ async function compare() {
   $("files").innerHTML =
     `<div class="between"><h4>${r.files.length} changed files</h4><code>${r.base.slice(0, 9)} → ${r.target.slice(0, 9)}</code></div>
  <div class="scroll">${r.files.map((f, i) => listing("file", i, (f.from ? f.from + " → " : "") + f.path, f.status + " · " + (f.binary ? "Binary" : f.submodule ? "Submodule" : "+" + f.added + "  −" + f.deleted), "file-text")).join("") || info("No changes between these revisions.")}</div>`;
-  if (r.files.length) await showFile(0);
+  if (r.files.length)
+    await showFile(
+      Math.max(
+        0,
+        r.files.findIndex((f) => f.path === preferredFile),
+      ),
+    );
 }
 async function showFile(i) {
   const c = comparison,
@@ -769,7 +820,7 @@ Object.assign(actions, {
   help: () =>
     modal(
       "Using Branchline",
-      `<h4>Explore</h4><p>Select a project to preview it. Open it with the arrow or Enter. In the graph, drag to pan, use Ctrl + wheel to zoom and select a point for changes. Right-click for actions.</p>
+      `<h4>Explore</h4><p>Open a project with the arrow or Enter. Drag to pan, use Ctrl + wheel to zoom and select a point to update the sidebar. Choose View commit details for comparisons. Right-click for actions.</p>
  ${facts([
    ["Move between points", "Arrow keys"],
    ["Inspect", "Enter"],
@@ -779,7 +830,7 @@ Object.assign(actions, {
    ["Save plan", "Ctrl + S"],
    ["Close panel", "Escape"],
  ])}
- <h4>Plan</h4><p>Dashed lines are proposals. Use the plan title to share drafts or review branch creation. Save draft only updates local data.</p>
+ <h4>Plan</h4><p>Drag cards to arrange them. Drag + to empty space to add a branch or planned commit, or onto another planned branch to change its base. Use the plan title to auto-arrange, share drafts or review branch creation. Saving a draft only updates local data.</p>
  <h4>GitHub</h4><p>Use workspace settings to connect with a fine-grained token or a GitHub app. Link an owner/repository in Manage repository.</p>
  ${btn("settings", "Workspace settings", "settings")}`,
     ),
@@ -920,7 +971,7 @@ Object.assign(actions, {
     }
   },
   context: commitMenu,
-  details,
+  details: (id) => details(id),
   compare: (id) => {
     modal("Compare revisions", comparisonFields(id), "drawer");
     return compare();
@@ -1048,6 +1099,17 @@ Object.assign(actions, {
 });
 document.addEventListener("keydown", (e) => {
   if ($("panel").open || $("ask").open) return;
+  if (
+    screen === "plan" &&
+    e.shiftKey &&
+    !e.ctrlKey &&
+    !e.altKey &&
+    !e.metaKey &&
+    e.key.toLowerCase() === "a"
+  ) {
+    e.preventDefault();
+    editItem();
+  }
   if ((e.metaKey || e.ctrlKey) && e.key === "s" && screen === "plan") {
     e.preventDefault();
     guard(savePlan);

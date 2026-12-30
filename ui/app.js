@@ -47,7 +47,7 @@ let db = { projects: [], plans: {} },
   cursor = null,
   stats = {},
   hosted = {},
-  period = "7",
+  period = "all",
   custom = {},
   filter = [],
   graph,
@@ -129,11 +129,27 @@ async function guard(fn) {
     fail(error);
   }
 }
+const detached = window.branchlineReview;
 function modal(title, body, cls = "") {
   const panel = $("panel");
   modalId++;
-  panel.className = cls;
-  panel.innerHTML = `<div class="modalhead between"><h2>${esc(title)}</h2>${ib("close", "x", "Close")}</div><div class="content stack"><div class="error" id="issue" hidden></div>${body}</div>`;
+  const expandable =
+    !detached &&
+    cls === "drawer" &&
+    ["Commit details", "Compare revisions"].includes(title);
+  const large =
+    expandable && panel.open && panel.classList.contains("expanded");
+  panel.className = large ? "drawer expanded" : cls;
+  const controls = expandable
+    ? ib(
+        "expandDetails",
+        large ? "panels-top-left" : "maximize",
+        large ? "Return to side panel" : "Expand to popup",
+      ) + ib("openReview", "external-link", "Open in new window")
+    : "";
+  panel.innerHTML = `<div class="modalhead between"><h2>${esc(title)}</h2><div class="line">${controls}${ib("close", "x", "Close")}</div></div><div class="content stack"><div class="error" id="issue" hidden></div>${body}</div>`;
+  const popOut = panel.querySelector('[data-act="openReview"]');
+  if (popOut && !$("target")) popOut.disabled = true;
   if (!panel.open) panel.showModal();
   panel.scrollTop = 0;
   return modalId;
@@ -379,7 +395,7 @@ async function openProject(id) {
   views = {};
   selected = "";
   plan = null;
-  period = "7";
+  period = "all";
   notice = "Opening repository…";
   db = await raw("opened", { project: p.id });
   await refresh();
@@ -415,24 +431,6 @@ function spanText() {
 }
 const branchNames = () =>
   Object.keys(snap.refs || {}).filter((k) => !k.startsWith("refs/tags/"));
-function activeRows() {
-  if (screen !== "plan") return rows;
-  const wanted = new Set(plan.items.map((i) => i.base));
-  wanted.add(refLabel(snap.branch || "refs/heads/main"));
-  wanted.add("develop");
-  const chosen = rows.filter((c) =>
-    c.labels.some((l) => wanted.has(refLabel(l))),
-  );
-  const byId = new Map(rows.map((c) => [c.id, c]));
-  const seen = new Set();
-  for (let c of chosen.length ? chosen : rows.slice(0, 1)) {
-    for (let i = 0; c && i < 14; i++) {
-      seen.add(c.id);
-      c = byId.get(c.parents[0]);
-    }
-  }
-  return rows.filter((c) => seen.has(c.id));
-}
 async function refresh(more = false) {
   const version = ++seq;
   loading = true;
@@ -608,11 +606,11 @@ function renderProject() {
  <div class="between modebar"><div class="line">${btn("repo", "Repository view", "activity", planning ? "" : "chosen")}${btn("planning", "Planning mode", "branch", planning ? "chosen" : "")}</div><span class="line status"><i class="dot ${planning ? "amber" : ""}"></i>${planning ? "Draft sandbox" : proj?.path ? "Live repository" : "GitHub repository"}</span></div></div>
  <div class="workspace"><div class="board">
  <div class="tools between"><div class="line grow title">${icon("branch")}${planning ? `<button class="text truncate" data-act="planMenu">${esc(plan.title)} ${icon("chevron-down")}</button><span class="badge draft">Draft</span>` : `Branch graph <div id="branchKey"><button type="button" id="branchCount" class="badge count" aria-expanded="false" aria-controls="branchColors" ${swatches.size ? "" : "disabled"}>${filter.length || swatches.size} of ${swatches.size}<span> branches</span></button><div id="branchColors" role="group" aria-label="Branch colors" hidden></div></div>`}</div>
- <div class="line">${planning ? btn("addBranch", "Add planned branch", "plus", "primary") : btn("dates", periodName(), "clock-3") + btn("filters", "Filter branches", "list-filter")}</div></div>
- <div class="plot"><div class="ticks ${planning ? "split" : ""}">${planning ? "<span>Base repository</span><span>Proposed work</span>" : ""}</div>
+ <div class="line">${planning ? btn("toggleTimeline", timelineMode ? "Cards" : "Graph", timelineMode ? "list" : "git-merge") + btn("addBranch", "Add branch", "plus", "primary") : btn("dates", periodName(), "clock-3") + btn("filters", "Filter branches", "list-filter")}</div></div>
+ <div class="plot ${planning ? "planPlot" : ""}"><div class="ticks ${planning ? "split" : ""}">${planning ? (timelineMode ? "<span>Click line to commit</span><span>Drag point to fork or merge</span>" : "<span>Drag cards to move</span><span>Drag + to connect or create</span>") : ""}</div>
  <div class="stage"><canvas tabindex="0" aria-label="Branch graph. Use arrow keys to move and Enter for details"></canvas><div class="hint" hidden></div></div>
- <div class="caption"><span>${planning ? "Draft branches are not created in Git." : esc((filter.length ? "Selected branches" : "All branches") + " · " + spanText())}</span>${cursor && !planning ? btn("older", "Load older", "", "text") : ""}<span>${planning ? "Live base → Planned branches" : "Older → Newer"}</span></div></div>
- <div class="legend between"><div class="line">${planning ? '<span class="key live">Live branch</span><span class="key future">Planned branch</span>' : '<span class="key commit">Commit</span><span class="key selected">Selected commit</span><span class="key">Branch path</span>'}</div>
+ <div class="caption"><span>${planning ? "Draft only &middot; Shift + A to add a branch" : esc((filter.length ? "Selected branches" : "All branches") + " · " + spanText())}</span>${cursor && !planning ? btn("older", "Load older", "", "text") : ""}<span>${planning ? "Scroll to zoom" : "Older → Newer"}</span></div></div>
+ <div class="legend between"><div class="line">${planning ? btn("nextPhase", plan.items.length ? "Start phase " + (lastPhase() + 1) : "Start phase 1", "plus", "outline") : '<span class="key commit">Commit</span><span class="key selected">Selected commit</span><span class="key">Branch path</span>'}</div>
  <div class="line">${ib("list", "list", "Accessible list") + ib("out", "minus", "Zoom out") + btn("reset", "100%", "", "outline", "", "Reset zoom") + ib("in", "plus", "Zoom in") + ib("fit", "maximize", "Fit graph")}</div></div>
  </div><aside class="sidebar stack" id="side"></aside></div></div>`;
   const stage = document.querySelector(".board .stage");
@@ -626,8 +624,10 @@ function renderProject() {
             (ref) => !isBranch(ref) || included.has(ref),
           ),
         }))
-      : activeRows();
-  if (!planning && !plotRows.length) {
+      : rows;
+  if (planning)
+    graph = timelineMode ? new PhaseTimeline(stage) : new PlanCanvas(stage);
+  else if (!plotRows.length) {
     const remote = !proj?.path;
     const msg = loading
       ? "Loading history…"
@@ -691,13 +691,13 @@ function renderSide() {
  ${
    c
      ? `<div class="card stack"><div class="between"><span class="eyebrow">Selected commit</span>${branch ? `<span class="badge" title="${esc(branch)}">On ${esc(branch)}</span>` : ""}</div>
- <h3>${btn("details", c.subject || "Untitled commit", "", "text", c.id)}</h3><p id="bodyText">${esc(c.body || "")}</p>
+ <h3>${esc(c.subject || "Untitled commit")}</h3><p id="bodyText">${esc(c.body || "")}</p>
  ${facts([
    ["Commit", c.id.slice(0, 8)],
    ["Author", c.author],
    ["Committed", stamp(c.time)],
  ])}
- <div class="cluster">${proj?.github ? btn("visitCommit", "View on GitHub", "arrow-right", "outline", c.id) : btn("details", "View details", "arrow-right", "outline", c.id)}${ib("context", "ellipsis", "Commit actions", c.id)}</div></div>`
+ <div class="cluster">${btn("details", "View commit details", "arrow-right", "outline", c.id)}${proj?.github ? ib("visitCommit", "external-link", "View on GitHub", c.id) : ""}${ib("context", "ellipsis", "Commit actions", c.id)}</div></div>`
      : `<div class="card stack"><span class="eyebrow">Branches</span><h3>${loading ? "Loading…" : esc(refLabel(snap.branch || "") || "Repository branches")}</h3>${btn("list", "Browse branches", "list")}</div>`
  }
  ${btn("summaryNote", note, summaryError ? "alert-circle" : hosted.merged != null ? "check" : "git-pull-request", "notice")}`;
@@ -730,9 +730,14 @@ function selectNode(n, context) {
     renderSide();
   }
   if (context) commitMenu(n.id);
-  else details(n.id);
 }
 Object.assign(actions, {
+  expandDetails: (_, button) => {
+    const large = $("panel").classList.toggle("expanded");
+    button.innerHTML = icon(large ? "panels-top-left" : "maximize");
+    button.title = large ? "Return to side panel" : "Expand to popup";
+    button.setAttribute("aria-label", button.title);
+  },
   close: closePanel,
   home,
   open: openProject,
@@ -782,6 +787,12 @@ Object.assign(actions, {
 window.addEventListener("DOMContentLoaded", async () => {
   theme();
   try {
+    if (detached) {
+      document.body.classList.add("detached");
+      $("panel").addEventListener("close", () => raw("closeReview"));
+      await loadReview(detached);
+      return;
+    }
     db = await raw("state");
     picker();
     ready = true;

@@ -714,7 +714,7 @@ class BranchCanvas {
       const nodes = this.layout.nodes;
       let idx = nodes.findIndex((n) => n.id === this.options.selected);
       if (e.key === "Enter" && nodes[idx]) {
-        this.options.select(nodes[idx], false);
+        guard(() => details(nodes[idx].id));
         return;
       }
       if (!e.key.startsWith("Arrow") || !nodes.length) return;

@@ -3,6 +3,7 @@
 #[tauri::command]
 async fn request(
     app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
     service: tauri::State<'_, std::sync::Arc<branchline::service::Service>>,
     op: String,
     q: serde_json::Value,
@@ -13,7 +14,53 @@ async fn request(
         app.exit(if q["ok"] == true { 0 } else { 1 });
         return Ok(q);
     }
-    let _ = app;
+    #[cfg(debug_assertions)]
+    if op == "smoke_reviews" && std::env::args().any(|a| a == "--smoke-test") {
+        use tauri::Manager;
+        return Ok(serde_json::json!(
+            app.webview_windows()
+                .values()
+                .filter(|w| w.label().starts_with("review-")
+                    && w.title().is_ok_and(|t| t.starts_with("Branchline · ")))
+                .count()
+        ));
+    }
+    if op == "openReview" && window.label() == "main" {
+        // Pass only the review selection. Each window reads its own Git data.
+        let seed = serde_json::to_string(&q.to_string()).map_err(|e| e.to_string())?;
+        let hidden = cfg!(debug_assertions) && std::env::args().any(|a| a == "--smoke-test");
+        tauri::WebviewWindowBuilder::new(
+            &app,
+            format!("review-{}", uuid::Uuid::new_v4()),
+            tauri::WebviewUrl::App("index.html".into()),
+        )
+        .initialization_script(format!("window.branchlineReview = JSON.parse({seed});"))
+        .title("Opening comparison…")
+        .inner_size(780., 740.)
+        .min_inner_size(420., 320.)
+        .resizable(true)
+        .visible(!hidden)
+        .build()
+        .map_err(|e| e.to_string())?;
+        return Ok(serde_json::Value::Null);
+    }
+    if window.label().starts_with("review-") {
+        match op.as_str() {
+            "reviewTitle" => {
+                let title = q["title"].as_str().unwrap_or("Comparison");
+                window
+                    .set_title(&format!("Branchline · {title}"))
+                    .map_err(|e| e.to_string())?;
+                return Ok(serde_json::Value::Null);
+            }
+            "closeReview" => {
+                window.close().map_err(|e| e.to_string())?;
+                return Ok(serde_json::Value::Null);
+            }
+            "inspect" | "compare" | "visit" => (),
+            _ => return Err("This comparison window is read-only.".into()),
+        }
+    }
     if op == "chooseFolder" {
         return Ok(serde_json::json!(
             rfd::AsyncFileDialog::new()
