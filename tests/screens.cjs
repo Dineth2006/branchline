@@ -85,6 +85,20 @@ const { chromium } = require("playwright-core"),
       window.__TAURI__ = {
         core: {
           invoke: async (_, { op, q }) => {
+            if (op === "visit") {
+              window.lastVisit = q.url;
+              return;
+            }
+            if (op === "device") {
+              if (q.code === "test-poll")
+                return { connected: true, login: "device-user" };
+              return {
+                user_code: "TEST-CODE",
+                device_code: "test-poll",
+                interval: 0.3,
+                expires_in: 60,
+              };
+            }
             if (op === "tokenLogin") {
               if (q.token !== "fixture-valid") throw Error("GitHub 401");
               return { connected: true, login: "fixture" };
@@ -101,7 +115,7 @@ const { chromium } = require("playwright-core"),
               ],
               usage: { options: [], help: "Test command" },
               prepare: { directory: projects[0].path },
-              deviceConfigured: false,
+              deviceConfigured: !!window.configured,
               chooseFolder: projects[0].path,
               localRemotes: [projects[0].github],
               register: projects[0],
@@ -184,6 +198,11 @@ const { chromium } = require("playwright-core"),
     assert.equal(await page.locator(".repo").count(), 4);
     await click("settings");
     await click("login");
+    await click("visit");
+    assert.match(
+      await page.evaluate(() => window.lastVisit),
+      /contents=read&pull_requests=read/,
+    );
     await page.fill("#githubToken", "fixture-invalid");
     await click("tokenLogin");
     await page.waitForSelector("#issue:not([hidden])", { timeout: 3000 });
@@ -192,6 +211,23 @@ const { chromium } = require("playwright-core"),
     await click("tokenLogin");
     await page.waitForSelector("#panel", { state: "hidden", timeout: 3000 });
     assert.match(await page.textContent("#toast"), /@fixture/);
+    await page.evaluate(() => (window.configured = true));
+    await click("settings");
+    await click("login");
+    assert.equal(await page.locator("#githubToken").isVisible(), false);
+    await click("deviceLogin");
+    await page.waitForFunction(
+      () => window.lastVisit === "https://github.com/login/device",
+      null,
+      { timeout: 3000 },
+    );
+    assert.match(await page.textContent("#panel"), /TEST-CODE/);
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#toast").textContent.includes("@device-user"),
+      null,
+      { timeout: 3000 },
+    );
     await click("theme");
     await capture("picker-dark");
     await click("theme");
@@ -207,6 +243,7 @@ const { chromium } = require("playwright-core"),
     assert.equal(await page.inputValue("#folder"), "C:\\Test\\Atlas Platform");
     await click("register");
     await page.waitForSelector(".board canvas", { timeout: 3000 });
+    await page.locator("#toast").waitFor({ state: "hidden", timeout: 6500 });
     await capture("repo");
     await click("repoMenu");
     await capture("actions");
@@ -247,6 +284,40 @@ const { chromium } = require("playwright-core"),
     await click("close");
     await click("theme");
     await capture("repo-dark");
+    const lanes = await page.evaluate(() => {
+      const fixture = [
+        [
+          "v2",
+          ["feature"],
+          ["refs/heads/fix-v2", "refs/remotes/origin/fix-v2"],
+        ],
+        ["merge", ["base", "feature"], ["refs/remotes/origin/fix-v1"]],
+        ["feature", ["v1"], []],
+        ["v1", ["base"], ["refs/heads/fix-v1"]],
+        ["base", ["root"], []],
+        ["root", [], ["refs/heads/main", "refs/remotes/origin/main"]],
+      ].map(([id, parents, labels]) => ({ id, parents, labels, lane: 0 }));
+      graph.options.rows = fixture.map((row, i) => ({
+        ...row,
+        time: Date.now() / 1000 - i * 86400,
+      }));
+      graph.layout = graphLayout(graph.options.rows, null, graph.w, graph.h);
+      graph.paint();
+      const layout = graph.layout;
+      return {
+        rows: Object.fromEntries(layout.nodes.map((n) => [n.id, n.y])),
+        edges: layout.edges.length,
+        bypass: layout.edges.some((e) => e.bypass),
+      };
+    });
+    assert.equal(new Set(Object.values(lanes.rows)).size, 3);
+    assert.equal(lanes.rows.v1, lanes.rows.merge);
+    assert.equal(lanes.rows.feature, lanes.rows.v2);
+    assert.equal(lanes.edges, 6);
+    assert.ok(lanes.bypass);
+    await page
+      .locator(".board canvas")
+      .screenshot({ path: ".tools/three-branches.png" });
     await click("theme");
     await click("details");
     await page.waitForSelector(".diff", { timeout: 3000 });

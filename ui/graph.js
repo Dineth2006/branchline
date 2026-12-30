@@ -9,7 +9,45 @@ const colors = [
   "#dcdd77",
 ];
 const refLabel = (s) => s.replace(/^refs\/(heads|remotes|tags)\//, "");
+// Git records parents, not branch ownership. Reserve visible tips before
+// following first parents so a newer branch cannot consume an older tip.
+function branchLanes(rows) {
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const tips = [];
+  for (const row of rows) {
+    for (const ref of row.labels || []) {
+      if (!/^refs\/(heads|remotes)\//.test(ref)) continue;
+      const name = ref.replace(/^refs\/(heads|remotes\/origin)\//, "");
+      const priority =
+        (ref.startsWith("refs/heads/") ? 0 : 2) +
+        (["main", "master"].includes(name) ? 0 : 1);
+      tips.push({ row, name, priority });
+    }
+  }
+  tips.sort((a, b) => a.priority - b.priority || a.name.localeCompare(b.name));
+  const lanes = new Map(),
+    assigned = new Map();
+  for (const { row, name } of tips) {
+    if (assigned.has(row.id)) continue;
+    if (!lanes.has(name)) lanes.set(name, lanes.size);
+    assigned.set(row.id, lanes.get(name));
+  }
+  for (const { row } of tips) {
+    let parent = byId.get(row.parents[0]);
+    while (parent && !assigned.has(parent.id)) {
+      assigned.set(parent.id, assigned.get(row.id));
+      parent = byId.get(parent.parents[0]);
+    }
+  }
+  // Preserve topology lanes for history whose tips are outside this page.
+  for (const row of rows) {
+    if (!assigned.has(row.id))
+      assigned.set(row.id, lanes.size + (row.lane ?? 0));
+  }
+  return assigned;
+}
 function graphLayout(rows, plan, width, height, mini = false, refs = {}) {
+  const assigned = branchLanes(rows);
   const nodes = [],
     edges = [],
     byId = new Map(),
@@ -22,7 +60,7 @@ function graphLayout(rows, plan, width, height, mini = false, refs = {}) {
     .map(([k, v]) => [refLabel(k), v]);
   const rank = new Map();
   for (const c of [...rows].reverse()) {
-    const lane = c.lane ?? 0;
+    const lane = assigned.get(c.id);
     const parents = c.parents.map((id) => byId.get(id)).filter(Boolean);
     const index = Math.max(
       (levels.get(lane) ?? -1) + 1,
@@ -39,12 +77,14 @@ function graphLayout(rows, plan, width, height, mini = false, refs = {}) {
     };
     nodes.push(node);
     byId.set(c.id, node);
+    const previous = lanes.get(lane);
     levels.set(lane, index);
     lanes.set(lane, node);
     for (const p of parents)
       edges.push({
         a: p,
         b: node,
+        bypass: p.lane === lane && previous !== p,
         color: parents.length > 1 && p.lane !== lane ? p.color : node.color,
       });
     if (c.parents.length > parents.length) node.cut = true;
@@ -137,6 +177,7 @@ function graphLayout(rows, plan, width, height, mini = false, refs = {}) {
     : Math.max(width, end + labelWidth);
   const hasChildren = new Set(edges.filter((e) => !e.dash).map((e) => e.a));
   for (const n of nodes) {
+    n.hasChildren = hasChildren.has(n);
     n.x =
       n.kind === "base" || (last === 1 && nodes.length === 1)
         ? end
@@ -335,7 +376,17 @@ class BranchCanvas {
       c.beginPath();
       c.moveTo(a.x, a.y);
       const dx = Math.min((b.x - a.x) * 0.52, 60);
-      if (a.y === b.y) c.lineTo(b.x, b.y);
+      if (edge.bypass) {
+        const offset = mini ? -10 : -56;
+        c.bezierCurveTo(
+          a.x + dx,
+          a.y + offset,
+          b.x - dx,
+          b.y + offset,
+          b.x,
+          b.y,
+        );
+      } else if (a.y === b.y) c.lineTo(b.x, b.y);
       else {
         const end = Math.min(b.x, a.x + Math.max(2 * dx, 110));
         c.bezierCurveTo(a.x + dx, a.y, end - dx, b.y, end, b.y);
@@ -400,7 +451,7 @@ class BranchCanvas {
           lx = x - width - 9;
           ly = y - 34;
         }
-        if (!axis && edges.some((e) => e.a === n && e.b.y === n.y)) ly = y - 34;
+        if (!axis && n.hasChildren) ly = y - 34;
         if (ly < 0) ly = y + 10;
         const rect = [lx, ly, width, 26];
         if (
@@ -446,6 +497,11 @@ class BranchCanvas {
     const desc = document.createElement("span");
     desc.textContent = n.subject || n.item?.owner || "";
     el.append(code, desc);
+    if (this.hover && n.labels.length > 1) {
+      const refs = document.createElement("small");
+      refs.textContent = n.labels.join(", ");
+      el.append(refs);
+    }
     if (this.hover && n.author) {
       const meta = document.createElement("small");
       meta.textContent =

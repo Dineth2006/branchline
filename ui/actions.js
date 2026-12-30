@@ -695,14 +695,18 @@ async function login() {
   modal(
     "Sign in to GitHub",
     `
-  ${configured ? primary("deviceLogin", "Continue with GitHub") : ""}
+  <p>Connect private repositories, publish planned branches and manage pull requests. Local Git works without signing in.</p>
+  ${configured ? "<p>Authorize Branchline in your browser using a one-time code.</p>" + primary("deviceLogin", "Continue with GitHub") : info("Browser sign-in needs a registered GitHub App. This build can open GitHub with token permissions already selected.")}
+  <details ${configured ? "" : "open"}><summary>Advanced authentication</summary><div class="stack">
   <h4>Personal access token</h4>
-  <p>Create a fine-grained token for the repositories you want to use. Grant read access for browsing, Pull requests write to open PRs and Contents write to create branches or merge.</p>
-  ${btn("visit", "Create token on GitHub", "external-link", "outline", "https://github.com/settings/personal-access-tokens/new")}
+  <p>Choose a permission preset, select your repositories on GitHub, then generate and paste the token.</p>
+  <div class="cluster">${btn("visit", "Read only", "external-link", "outline", "https://github.com/settings/personal-access-tokens/new?name=Branchline&contents=read&pull_requests=read")}
+  ${btn("visit", "Manage branches and PRs", "external-link", "outline", "https://github.com/settings/personal-access-tokens/new?name=Branchline&contents=write&pull_requests=write")}</div>
   <label>GitHub token<input type="password" id="githubToken" autocomplete="off" spellcheck="false" placeholder="Paste token here"></label>
   <small>Branchline verifies your account with GitHub before saving the token in Windows Credential Manager.</small>
   ${primary("tokenLogin", "Connect account")}
-  ${configured ? "" : '<details><summary>Use a GitHub app instead</summary><div class="stack"><p>For device sign-in, use a registered app with device flow enabled.</p>' + field("Public client ID", "clientId", "", "Client ID, never a secret") + btn("deviceLogin", "Continue with GitHub", "cloud") + "</div></details>"}`,
+  </div></details>
+  ${configured ? "" : '<details><summary>Use your own GitHub App</summary><div class="stack"><p>For device sign-in, use a registered app with device flow enabled.</p>' + field("Public client ID", "clientId", "", "Client ID, never a secret") + btn("deviceLogin", "Continue with GitHub", "cloud") + "</div></details>"}`,
   );
   const input = $("githubToken");
   $("panel").addEventListener("close", () => (input.value = ""), {
@@ -729,14 +733,16 @@ async function tokenLogin() {
   await signedIn(result);
 }
 async function deviceLogin() {
+  const start = modalId;
   const clientId = val("clientId");
   if ($("clientId") && !clientId)
     throw Error("Enter your app’s public client ID.");
   const d = await raw("device", { clientId });
+  if (start !== modalId || !$("panel").open) return;
   if (!d.device_code) throw Error(d.error || "Sign-in unavailable");
   modal(
     "Sign in to GitHub",
-    `<p>Enter this code on GitHub’s device page.</p><h2>${esc(d.user_code)}</h2>${btn("visit", "Open GitHub", "external-link", "primary", "https://github.com/login/device")}${btn("stopLogin", "Cancel")}`,
+    `<p>Enter this one-time code at github.com/login/device. Check the app name before authorizing.</p><div class="between"><h2>${esc(d.user_code)}</h2>${btn("copy", "Copy code", "copy", "outline", d.user_code)}</div><small>Waiting for authorization...</small>${btn("visit", "Reopen GitHub", "external-link", "primary", "https://github.com/login/device")}${btn("stopLogin", "Cancel")}`,
   );
   const id = modalId,
     deadline = Date.now() + d.expires_in * 1000;
@@ -745,6 +751,7 @@ async function deviceLogin() {
     if (id !== modalId || !$("panel").open) return;
     if (Date.now() > deadline) throw Error("Device code expired");
     const r = await raw("device", { code: d.device_code, clientId });
+    if (id !== modalId || !$("panel").open) return;
     if (r.connected) {
       await signedIn(r);
       return;
@@ -754,6 +761,7 @@ async function deviceLogin() {
     deviceTimer = setTimeout(() => guard(checkDevice), interval);
   }
   deviceTimer = setTimeout(() => guard(checkDevice), interval);
+  await visit("https://github.com/login/device");
 }
 
 Object.assign(actions, {

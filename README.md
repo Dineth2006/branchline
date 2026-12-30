@@ -1,6 +1,43 @@
 # Branchline
 
-A Windows desktop Git explorer and branch planner. See [Phase 4 screenshots and verification](./resources/phase-4.md).
+Branchline is a Windows desktop app for exploring Git history and planning branches before work begins. Open an existing checkout, inspect a commit, or sketch a release with your team. Local work requires no GitHub account.
+
+## Explore a repository
+
+![Repository view with four named lanes, commit details and weekly activity](./resources/screenshots/repo-dark.png)
+
+Each point is a commit. Follow the lines from left to right to trace parent relationships. Hover for a summary or select a point for details and file comparisons. Screenshots use sample data.
+
+### Why three branches can show six references
+
+![Three lanes for main, fix-v1 and fix-v2 with a merge back to origin/fix-v1](./resources/screenshots/three-branches.png)
+
+Here, `main`, `fix-v1` and `fix-v2` occupy separate rows. Git can also keep a local record of each branch on `origin`, so the filter counts six references. A **+1** means another name points to the same commit. Hover to see both names. Local `fix-v1` and `origin/fix-v1` point to different commits, so both are marked.
+
+Branchline starts at visible branch tips and follows first parents to assign lanes. This is a visual guide. Git records parent links and current branch tips, so the original branch creation point cannot always be inferred. Shared commits appear once.
+
+## Plan before creating branches
+
+![Planning view with proposed branches beside existing history](./resources/screenshots/plan.png)
+
+Dashed paths show proposed work. Assign owners and dependencies, export a draft for review, then choose whether to create branches locally or on GitHub.
+
+<details>
+<summary>Browse repository actions with Ctrl + K</summary>
+
+![Searchable Git actions grouped by task](./resources/screenshots/actions.png)
+
+</details>
+
+## What changes when you connect GitHub?
+
+| Capability | Without sign-in | With sign-in |
+| --- | --- | --- |
+| Explore local history, compare files, plan and export drafts | Yes | Yes |
+| Clone, fetch, pull and push | Uses existing Git credentials | Uses existing Git credentials |
+| Browse public GitHub summaries and branches | Yes | Yes |
+| Browse private GitHub projects without cloning | No | With repository access |
+| Create branches directly on GitHub, open or merge PRs | No | With write permissions and subject to branch rules |
 
 ## Open the desktop app
 
@@ -22,9 +59,16 @@ For a standalone checkout you can instead choose **Move entire repository to the
 
 ## Authentication and storage
 
-Local Git uses your configured SSH or HTTPS credentials. To connect the GitHub API open **Workspace settings → Sign in → Create token on GitHub**. Select the intended repositories and permissions, then paste the fine-grained token into Branchline's password field and click **Connect account**. Branchline verifies your account and stores the token in Windows Credential Manager. Never send a token in chat.
+Open **Workspace settings → Sign in**. Builds configured with a GitHub App offer **Continue with GitHub**. Enter the one-time code in the browser and authorize the app. Private repositories must also be available to the app installation. Branchline renews expiring device sessions on access when GitHub supplies a refresh token.
 
-For device sign-in select **Use a GitHub app instead** and supply the public client ID of a registered app with device flow enabled. Builds and launch environments can also supply `BRANCHLINE_CLIENT_ID`. A process-level `GH_TOKEN` takes precedence over the saved login. Clearing the saved login does not remove environment variables.
+The public Branchline GitHub App is pending registration. Until then, choose **Advanced authentication → Read only** or **Manage branches and PRs**. GitHub opens with [permissions prefilled](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens). Review them, select your repositories, generate the token and paste it into Branchline. Personal tokens must be replaced manually when they expire.
+
+Credentials are verified with GitHub and saved in Windows Credential Manager. A process-level `GH_TOKEN` takes precedence over saved credentials. Clearing the saved login does not remove environment variables. Keep tokens and one-time codes private.
+
+### GitHub roadmap
+
+- After the planned development phases, register the Branchline GitHub App, enable device flow and configure the public `BRANCHLINE_CLIENT_ID` for releases. Verify installation, sign-in, [session renewal](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens) and revocation against GitHub before distribution.
+- Proposed additions include an accessible repository picker, an issue and review dashboard, PR and CI indicators on the graph, collaborator assignments, project health reports and notifications.
 
 See [backend permissions](./resources/backend.md#github-management-without-cloning). Remote Git credentials can differ from the API identity. Drafts, preferences and projects live in `%LOCALAPPDATA%\dev.branchline.desktop\workspace.json`. Forget leaves drafts and repository files intact.
 
