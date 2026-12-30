@@ -92,6 +92,11 @@ const { chromium } = require("playwright-core"),
       window.__TAURI__ = {
         core: {
           invoke: async (_, { op, q }) => {
+            if (op === "saveExport") {
+              window.lastExport = q;
+              return !window.cancelSave;
+            }
+            if (op === "export") return structuredClone(q.plan);
             if (op === "openReview") {
               window.lastReview = q;
               return;
@@ -261,6 +266,16 @@ const { chromium } = require("playwright-core"),
     await page.waitForSelector(".board canvas", { timeout: 3000 });
     await page.locator("#toast").waitFor({ state: "hidden", timeout: 6500 });
     await capture("repo");
+    const checkImage = async (name) => {
+      const output = await page.evaluate(() => window.lastExport);
+      assert.equal(output.format, "png");
+      const image = Buffer.from(output.data, "base64");
+      assert.equal(image.toString("ascii", 1, 4), "PNG");
+      assert.ok(image.readUInt32BE(16) >= 1600);
+      fs.writeFileSync(".tools/" + name + ".png", image);
+    };
+    await click("exportRepo");
+    await checkImage("history-export");
     const point = await page.evaluate(() => {
       const t = graph.targets.find((t) => t.n.id === "0-5");
       return { x: t.x, y: t.y };
@@ -492,6 +507,14 @@ const { chromium } = require("playwright-core"),
     await pullPoint(page.locator(".phasePoint.merge"), 110, 104);
     assert.equal(await page.inputValue("#itemPhase", { timeout: 2500 }), "2");
     await click("close");
+    await click("arrangePlan");
+    const positions = await page.evaluate(() => ({
+      commits: [...graph.cards.values()].flatMap((n) =>
+        n.points.map((p) => p.x),
+      ),
+      merge: graph.merges[0].at,
+    }));
+    assert.deepEqual(positions, { commits: [136, 816, 408, 544], merge: 680 });
     await page.evaluate(() => {
       snap = window.fixtureSnap;
       startPlan(db.plans.p);
@@ -508,6 +531,22 @@ const { chromium } = require("playwright-core"),
     assert.match(await front.innerText(), /1 \/ 2 done/);
     await click("fit");
     await capture("plan");
+    const draftBefore = await page.evaluate(() => JSON.stringify(plan));
+    await click("exportPlan");
+    await click("planBrief");
+    const brief = await page.evaluate(() => window.lastExport.data);
+    assert.match(brief, /\[x\] Homepage/);
+    assert.match(brief, /frontend → main/);
+    assert.match(brief, /Maya Chen/);
+    assert.doesNotMatch(brief, /item:1/);
+    await page.evaluate(() => (window.cancelSave = true));
+    await click("exportPlan");
+    await click("planImage");
+    assert.ok(await page.locator("#panel").isVisible());
+    await page.evaluate(() => (window.cancelSave = false));
+    await click("planImage");
+    await checkImage("cards-export");
+    assert.equal(await page.evaluate(() => JSON.stringify(plan)), draftBefore);
     await click("theme");
     await capture("plan-dark");
     await click("toggleTimeline");
@@ -530,6 +569,13 @@ const { chromium } = require("playwright-core"),
     assert.equal(await page.locator(".phasePoint.merge").count(), 3);
     assert.equal(await page.locator(".phaseBar").count(), 2);
     await capture("timeline");
+    await click("arrangePlan");
+    const arranged = await page.evaluate(() => JSON.stringify(plan));
+    await click("arrangePlan");
+    assert.equal(await page.evaluate(() => JSON.stringify(plan)), arranged);
+    await click("exportPlan");
+    await click("planImage");
+    await checkImage("timeline-export");
     await click("toggleTimeline");
     const drag = async (locator, dx, dy) => {
       const box = await locator.boundingBox();

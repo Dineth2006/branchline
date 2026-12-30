@@ -370,9 +370,9 @@ class BranchCanvas {
     if (!this.layout) return;
     const c = this.ctx,
       { nodes, edges, axis } = this.layout;
-    c.clearRect(0, 0, this.w, this.h);
+    if (!this.exporting) c.clearRect(0, 0, this.w, this.h);
     const mini = this.mini;
-    if (!mini) {
+    if (!mini && !this.exporting) {
       const percent = this.host
         .closest(".board")
         .querySelector("[data-act=reset]");

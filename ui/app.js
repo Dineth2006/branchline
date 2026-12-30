@@ -611,7 +611,7 @@ function renderProject() {
  <div class="stage"><canvas tabindex="0" aria-label="Branch graph. Use arrow keys to move and Enter for details"></canvas><div class="hint" hidden></div></div>
  <div class="caption"><span>${planning ? "Draft only &middot; Shift + A to add a branch" : esc((filter.length ? "Selected branches" : "All branches") + " · " + spanText())}</span>${cursor && !planning ? btn("older", "Load older", "", "text") : ""}<span>${planning ? "Scroll to zoom" : "Older → Newer"}</span></div></div>
  <div class="legend between"><div class="line">${planning ? btn("nextPhase", plan.items.length ? "Start phase " + (lastPhase() + 1) : "Start phase 1", "plus", "outline") : '<span class="key commit">Commit</span><span class="key selected">Selected commit</span><span class="key">Branch path</span>'}</div>
- <div class="line">${ib("list", "list", "Accessible list") + ib("out", "minus", "Zoom out") + btn("reset", "100%", "", "outline", "", "Reset zoom") + ib("in", "plus", "Zoom in") + ib("fit", "maximize", "Fit graph")}</div></div>
+ <div class="line">${(planning ? ib("arrangePlan", "git-fork", "Auto-arrange") + ib("exportPlan", "download", "Export plan") : rows.length ? ib("exportRepo", "download", "Export branch graph as PNG") : "") + ib("list", "list", "Accessible list") + ib("out", "minus", "Zoom out") + btn("reset", "100%", "", "outline", "", "Reset zoom") + ib("in", "plus", "Zoom in") + ib("fit", "maximize", "Fit graph")}</div></div>
  </div><aside class="sidebar stack" id="side"></aside></div></div>`;
   const stage = document.querySelector(".board .stage");
   if (!planning && swatches.size) bindBranchKey(swatches);

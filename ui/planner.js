@@ -58,11 +58,78 @@ function milestone(key, index = -1, x) {
   };
 }
 actions.milestone = (key) => milestone(key);
+const timelineStep = 136;
+function arrangedCanvas(timeline) {
+  const canvas = structuredClone(plan.canvas || {});
+  const data = (n) => (canvas[n.key] ??= { commits: [] });
+  // Replay the visible order on a grid. A fork shares its parent's
+  // anchor, while a merge needs space on both the source and target.
+  const events = [],
+    tips = new Map(),
+    step = timelineStep;
+  let phaseStart = 0;
+  for (const phase of timeline.phases.slice(1)) {
+    events.push({
+      x: phase.start,
+      order: 1,
+      run: () => {
+        phaseStart = Math.max(...tips.values());
+      },
+    });
+  }
+  for (const n of timeline.cards.values()) {
+    tips.set(n, 0);
+    if (n.item) {
+      const parent = timeline.cards.get(parentKey(n.item.base));
+      events.push({
+        x: n.anchorX,
+        order: 2,
+        run: () => {
+          const from = Math.max(phaseStart, tips.get(parent));
+          data(n).fork = [from, from + step, n.y < 0 ? -104 : 104];
+          tips.set(n, from + step);
+        },
+      });
+    }
+    n.points.forEach((p, index) =>
+      events.push({
+        x: p.x,
+        run: () => {
+          const x = tips.get(n) + step;
+          data(n).commits[index].x = x;
+          tips.set(n, x);
+        },
+      }),
+    );
+  }
+  for (const { source, dest, at } of timeline.merges || []) {
+    events.push({
+      x: at,
+      run: () => {
+        const x = Math.max(tips.get(source), tips.get(dest)) + step;
+        data(source).landing = x;
+        tips.set(dest, x);
+      },
+    });
+  }
+  for (const event of events.sort(
+    (a, b) => a.x - b.x || (a.order || 0) - (b.order || 0),
+  ))
+    event.run();
+  for (const node of Object.values(canvas)) delete node.position;
+  return canvas;
+}
 actions.arrangePlan = () => {
-  for (const node of Object.values(plan.canvas || {})) delete node.position;
+  plan.canvas = arrangedCanvas(planTimeline());
   views.plan = {};
+  views.timeline = {};
   changedPlan();
 };
+function planTimeline() {
+  return graph instanceof PhaseTimeline
+    ? graph
+    : new PhaseTimeline(document.createElement("div"), true);
+}
 function extendNode(node, position) {
   modal(
     "Add to " + node.name,
@@ -108,9 +175,12 @@ function planPull(node, target) {
   $("mergeTarget").select();
 }
 class PlanCanvas {
-  constructor(host) {
+  constructor(host, layoutOnly = false, canvas = plan.canvas) {
+    this.canvas = canvas;
     this.host = host;
-    this.view = views[timelineMode ? "timeline" : "plan"] ??= {};
+    this.view = layoutOnly
+      ? {}
+      : (views[timelineMode ? "timeline" : "plan"] ??= {});
     this.options = { selected: selectedPlan };
     this.cards = new Map();
     this.layout = {
@@ -129,11 +199,11 @@ class PlanCanvas {
     const bases = new Set([trunkName()]);
     for (const item of plan.items)
       if (!item.base.startsWith("item:")) bases.add(item.base);
-    if (timelineMode)
+    if (this instanceof PhaseTimeline)
       for (const i of plan.items)
         if (i.mergeTarget && !plan.items.some((p) => p.name === i.mergeTarget))
           bases.add(i.mergeTarget);
-    for (const key of Object.keys(plan.canvas || {}))
+    for (const key of Object.keys(canvas || {}))
       if (key.startsWith("base:")) bases.add(key.slice(5));
     for (const base of bases)
       this.add(
@@ -155,6 +225,7 @@ class PlanCanvas {
         item,
       );
     this.arrange();
+    if (layoutOnly) return;
     if (this.view.scale == null) this.reset(true);
     else this.paint();
     this.input();
@@ -493,7 +564,7 @@ class PhaseTimeline extends PlanCanvas {
     if (!phases.length) phases.push(1);
     const paths = [],
       headers = [];
-    const step = 116;
+    const step = timelineStep;
     const path = (a, b, color, merge = false) => {
       const bend = Math.min(84, b.x - a.x);
       const sx = merge ? b.x - bend : a.x,
@@ -548,7 +619,7 @@ class PhaseTimeline extends PlanCanvas {
     };
     const commits = (n) => {
       for (const [index, c] of (
-        plan.canvas?.[n.key]?.commits || []
+        this.canvas?.[n.key]?.commits || []
       ).entries()) {
         advance(n, Math.max(n.tip.x + 40, c.x ?? n.tip.x + step));
         n.points.push(n.tip);
@@ -571,7 +642,7 @@ class PhaseTimeline extends PlanCanvas {
       const live =
         snap.refs?.["refs/heads/" + n.name] ||
         snap.refs?.["refs/remotes/origin/" + n.name];
-      n.empty = !live && !plan.canvas?.[n.key]?.commits.length;
+      n.empty = !live && !this.canvas?.[n.key]?.commits.length;
       if (!live) n.el.classList.add("emptyRoot");
       commits(n);
       left = Math.max(left, n.tip.x);
@@ -596,7 +667,7 @@ class PhaseTimeline extends PlanCanvas {
       let lane = 0;
       for (const n of group) {
         const parent = this.cards.get(parentKey(n.item.base));
-        const fork = plan.canvas?.[n.key]?.fork;
+        const fork = this.canvas?.[n.key]?.fork;
         if (fork) {
           n.y = Math.round(fork[2] / 104) * 104;
           const direction = n.y < parent.y ? -104 : 104;
@@ -614,6 +685,7 @@ class PhaseTimeline extends PlanCanvas {
         maxY = Math.max(maxY, n.y);
         if (parent.tip.x < start) advance(parent, start);
         const anchor = Math.max(start, parent.x, fork?.[0] ?? parent.tip.x);
+        n.anchorX = anchor;
         first = Math.min(first, anchor);
         n.x = Math.max(anchor + 60, fork?.[1] ?? anchor + step);
         n.tip = { x: n.x, y: n.y };
@@ -632,7 +704,7 @@ class PhaseTimeline extends PlanCanvas {
         commits(n);
       }
       let end = Math.max(left, ...group.map((n) => n.tip.x));
-      const landing = (n) => plan.canvas?.[n.key]?.landing ?? Infinity;
+      const landing = (n) => this.canvas?.[n.key]?.landing ?? Infinity;
       const pending = group
         .filter((n) => n.item.mergeTarget)
         .sort((a, b) => landing(a) - landing(b));
@@ -648,7 +720,7 @@ class PhaseTimeline extends PlanCanvas {
         const at = Math.max(
           n.tip.x + 72,
           (dest.lastMerge ?? dest.x) + 60,
-          plan.canvas?.[n.key]?.landing ?? end + step,
+          this.canvas?.[n.key]?.landing ?? end + step,
         );
         end = Math.max(end, at);
         dest.lastMerge = at;
@@ -656,7 +728,7 @@ class PhaseTimeline extends PlanCanvas {
         n.closed = true;
         path(n.tip, { x: at, y: dest.y }, n.color, true);
         this.merges ??= [];
-        this.merges.push({ dest, at, phase });
+        this.merges.push({ source: n, dest, at, phase });
         const label = n.name + " → " + dest.name;
         point(
           { ...dest, y: dest.y, color: n.color },
@@ -682,6 +754,7 @@ class PhaseTimeline extends PlanCanvas {
       left = end;
     }
     this.svg.innerHTML = paths.join("");
+    this.phases = headers;
     this.host.classList.add("lineEditor");
     for (const n of cards) {
       if (n.closed) continue;

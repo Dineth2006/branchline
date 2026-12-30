@@ -433,16 +433,6 @@ Object.assign(actions, {
     if (await leavePlan()) startPlan(db.plans[id]);
   },
   importPlan: () => $("upload").click(),
-  exportPlan: async () => {
-    const p = await raw("export", { plan });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(
-      new Blob([JSON.stringify(p, null, 2)], { type: "application/json" }),
-    );
-    a.download = "branchline-plan.json";
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-  },
   routes,
   previewPlan,
   apply: applyPlan,

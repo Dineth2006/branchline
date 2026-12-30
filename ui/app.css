@@ -848,6 +848,11 @@ main {
 .lineEditor .phasePoint span {
   pointer-events: none;
 }
+.lineEditor .phasePoint.step span {
+  background: #101722;
+  padding: 3px 5px;
+  border-radius: 4px;
+}
 .lineEditor .phasePoint {
   cursor: grab;
 }

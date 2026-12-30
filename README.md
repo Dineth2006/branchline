@@ -36,7 +36,22 @@ Planning opens on a horizontal `main` or `master` line. Hover over it to preview
 
 Drag a branch card to move it. Drag its **+** socket onto empty space and choose **New branch** to fork from it. Drop the connection onto an existing planned branch to review a change of base. Drag the background to pan, scroll to zoom and use **Fit graph** to see the whole plan.
 
-For example, branch twice from `main` to plan `frontend` and `backend`. Choose **Planned commit** on `frontend` and enter **Homepage**. Check it off when finished or click its title to edit it. These milestones track progress manually. Saving the draft preserves positions and progress locally. Exported copies reset completion flags. Reviewing and creating branches never creates the planned commits.
+For example, branch twice from `main` to plan `frontend` and `backend`. Choose **Planned commit** on `frontend` and enter **Homepage**. Check it off when finished or click its title to edit it. These milestones track progress manually. Saving the draft preserves positions and progress locally. Reviewing and creating branches never creates the planned commits.
+
+### Arrange and share graphs
+
+**Auto-arrange** in the planning toolbar spaces out commits, forks and merges, resets card positions and fits the draft to the canvas. Choose **Save draft** to keep the layout.
+
+Use the download icon beside the graph controls to save a local file. Planning exports include unsaved edits. See the [sample release plan](./resources/screenshots/timeline-export.png) and [sample repository history](./resources/screenshots/history-export.png) for examples of the PNG output.
+
+| Purpose | Export | Contents |
+| --- | --- | --- |
+| Proposals and presentations | Planning → Graph image (.png) | The full timeline with phases, branches, planned commits and merges. Branchline arranges a copy for the image and leaves your draft alone. |
+| AI handoff | Planning → AI brief (.md) | Named branches, dependencies, notes, owners, dates, progress, PR targets and a timeline. |
+| Reuse a plan | Planning → Branchline template (.json) | Import as a fresh draft with the repository link and completion flags cleared. |
+| Project reports | Repository view → Export branch graph (.png) | All loaded commits with the current branch and date filters. Use **Load older** before exporting if you need more history. |
+
+For an AI handoff, review the brief for private notes and names, then attach it to your assistant with a request such as “Read the plan, identify blockers and suggest the next unfinished task in phase 1.” Branchline does not upload the file.
 
 ### Plan a release in phases
 

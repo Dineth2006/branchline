@@ -62,6 +62,11 @@
         async () => (await send("smoke_reviews")) === count,
       );
     }
+    click("exportRepo");
+    await wait(
+      "repository PNG",
+      () => document.getElementById("toast").textContent === "PNG saved",
+    );
     click("planning");
     click("toggleTimeline");
     click("addBranch");
@@ -84,6 +89,12 @@
       "phase 2",
       () => document.querySelectorAll(".phaseBar").length === 2,
     );
+    click("arrangePlan");
+    for (const id of ["planBrief", "planTemplate", "planImage"]) {
+      click("exportPlan");
+      click(id);
+      await wait(id, () => !document.getElementById("panel").open);
+    }
     click("save");
     await wait("save", () =>
       document.querySelector("#foot").textContent.includes("saved locally"),
