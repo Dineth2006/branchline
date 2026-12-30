@@ -25,6 +25,7 @@ trash = { version = "5.4.2", default-features = false, features = ["coinit_multi
 tauri-build = { version = "2", optional = true }
 
 [features]
+smoke-test = []
 default = ["desktop"]
 desktop = ["dep:tauri", "dep:tauri-build", "dep:rfd", "dep:open"]
 

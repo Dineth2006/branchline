@@ -675,19 +675,26 @@ async function shell(a) {
   term.focus();
 }
 async function pulls() {
+  const request = ++overviewSeq;
   const token = modal(
     "Pull requests",
     info("Loading GitHub activity…"),
     "drawer",
   );
-  const r = await call("overview", range());
-  if (token !== modalId) return;
-  hosted = r.stale || r;
+  const r = await call("overview", range()).catch((error) => {
+    if (request === overviewSeq && token === modalId) {
+      hosted = { error: String(error) };
+      renderSide();
+    }
+    throw error;
+  });
+  if (token !== modalId || request !== overviewSeq) return;
+  hosted = r.stale ? { ...r.stale, error: r.error } : r;
   renderSide();
   modal(
     "Pull requests",
     `<div class="between"><h3>${esc(proj.github)}</h3>${primary("newPR", "Create PR")}</div>
- ${r.error ? info("Cached · " + r.error) : ""}
+ ${overviewTime()}${r.error ? info("Cached · " + r.error) : ""}
  ${metrics([
    ["Open PRs", hosted.open],
    ["Merged in range", hosted.merged],
@@ -1042,6 +1049,7 @@ Object.assign(actions, {
   deviceLogin,
   logout: async () => {
     await raw("disconnect");
+    overviewSeq++;
     connected = await raw("authState");
     hosted = {};
     closePanel();

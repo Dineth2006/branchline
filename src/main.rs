@@ -1,4 +1,7 @@
-#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+#![cfg_attr(
+    all(windows, not(any(debug_assertions, feature = "smoke-test"))),
+    windows_subsystem = "windows"
+)]
 #[cfg(feature = "desktop")]
 #[tauri::command]
 async fn request(
@@ -8,13 +11,13 @@ async fn request(
     op: String,
     q: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, feature = "smoke-test"))]
     if op == "smoke_result" && std::env::args().any(|a| a == "--smoke-test") {
         println!("Smoke result: {q}");
         app.exit(if q["ok"] == true { 0 } else { 1 });
         return Ok(q);
     }
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, feature = "smoke-test"))]
     if op == "smoke_reviews" && std::env::args().any(|a| a == "--smoke-test") {
         use tauri::Manager;
         return Ok(serde_json::json!(
@@ -28,7 +31,8 @@ async fn request(
     if op == "openReview" && window.label() == "main" {
         // Pass only the review selection. Each window reads its own Git data.
         let seed = serde_json::to_string(&q.to_string()).map_err(|e| e.to_string())?;
-        let hidden = cfg!(debug_assertions) && std::env::args().any(|a| a == "--smoke-test");
+        let hidden = cfg!(any(debug_assertions, feature = "smoke-test"))
+            && std::env::args().any(|a| a == "--smoke-test");
         tauri::WebviewWindowBuilder::new(
             &app,
             format!("review-{}", uuid::Uuid::new_v4()),
@@ -112,7 +116,7 @@ async fn save_export(q: serde_json::Value) -> Result<serde_json::Value, String> 
     } else {
         data.as_bytes().to_vec()
     };
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, feature = "smoke-test"))]
     if std::env::args().any(|a| a == "--smoke-test") {
         let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
         let path = dir.path().join(filename);
@@ -155,7 +159,7 @@ fn main() {
         tauri::Builder::default()
             .setup(|app| {
                 let dir = app.path().app_local_data_dir()?;
-                #[cfg(debug_assertions)]
+                #[cfg(any(debug_assertions, feature = "smoke-test"))]
                 let dir = if std::env::args().any(|a| a == "--smoke-test") {
                     let temp = tempfile::tempdir()?;
                     let folder = temp.path().to_path_buf();
