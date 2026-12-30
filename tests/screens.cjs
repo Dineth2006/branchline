@@ -85,12 +85,12 @@ const { chromium } = require("playwright-core"),
       window.__TAURI__ = {
         core: {
           invoke: async (_, { op, q }) => {
-              if(op==="tokenLogin"){
-                if(q.token!=="fixture-valid")throw Error("GitHub 401");
-                return {connected:true,login:"fixture"};
-              }
+            if (op === "tokenLogin") {
+              if (q.token !== "fixture-valid") throw Error("GitHub 401");
+              return { connected: true, login: "fixture" };
+            }
             const r = {
-                deviceConfigured:false,
+              deviceConfigured: false,
               chooseFolder: projects[0].path,
               localRemotes: [projects[0].github],
               register: projects[0],
@@ -164,22 +164,35 @@ const { chromium } = require("playwright-core"),
     }
     await page.locator(".current").waitFor({ timeout: 4000 });
     await capture("picker");
+    await click("forget");
+    assert.equal(await page.inputValue("#removalMode"), "keep");
+    await page.selectOption("#removalMode", "recycle");
+    await click("confirmRemoval");
+    await page.locator('#ask [value="cancel"]').click();
+    await click("close");
+    assert.equal(await page.locator(".repo").count(), 4);
     await click("settings");
     await click("login");
-    await page.fill("#githubToken","fixture-invalid");
+    await page.fill("#githubToken", "fixture-invalid");
     await click("tokenLogin");
-    await page.waitForSelector("#issue:not([hidden])",{timeout:3000});
-    assert.equal(await page.inputValue("#githubToken"),"");
-    await page.fill("#githubToken","fixture-valid");
+    await page.waitForSelector("#issue:not([hidden])", { timeout: 3000 });
+    assert.equal(await page.inputValue("#githubToken"), "");
+    await page.fill("#githubToken", "fixture-valid");
     await click("tokenLogin");
-    await page.waitForSelector("#panel",{state:"hidden",timeout:3000});
-    assert.match(await page.textContent("#toast"),/@fixture/);
+    await page.waitForSelector("#panel", { state: "hidden", timeout: 3000 });
+    assert.match(await page.textContent("#toast"), /@fixture/);
     await click("theme");
     await capture("picker-dark");
     await click("theme");
     await click("addProject");
     await click("local");
-    await page.waitForFunction(() => document.querySelector("#slug")?.value === "northstar-labs/atlas-platform", null, {timeout:3000});
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#slug")?.value ===
+        "northstar-labs/atlas-platform",
+      null,
+      { timeout: 3000 },
+    );
     assert.equal(await page.inputValue("#folder"), "C:\\Test\\Atlas Platform");
     await click("register");
     await page.waitForSelector(".board canvas", { timeout: 3000 });

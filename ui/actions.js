@@ -900,18 +900,62 @@ Object.assign(actions, {
       await detectRemotes();
     }
   },
-  forget: async (id) => {
+  forget: (id) => {
+    const p = db.projects.find((p) => p.id === id);
+    modal(
+      "Remove repository?",
+      `
+      <h3>${esc(label(p))}</h3>
+      <code>${esc(p.path || p.github)}</code>
+      <p>This removes the project from Branchline. Your saved plans will remain available. Nothing on GitHub will change.</p>
+      ${
+        p.path
+          ? choose(
+              "Local files",
+              "removalMode",
+              [
+                ["keep", "Keep files on this computer"],
+                ["recycle", "Move entire repository to the Recycle Bin"],
+              ],
+              "keep",
+            )
+          : ""
+      }
+      <p class="error" id="recycleWarning" hidden>This includes uncommitted changes, untracked files and local commits you haven’t pushed.</p>
+      <div class="cluster actions">${btn("close", "Cancel")}${btn("confirmRemoval", "Remove from Branchline", "trash-2", "outline danger", id)}</div>`,
+    );
+    if (p.path)
+      $("removalMode").onchange = () => {
+        $("recycleWarning").hidden = val("removalMode") !== "recycle";
+      };
+  },
+  confirmRemoval: async (id) => {
+    const p = db.projects.find((p) => p.id === id);
+    const recycle = val("removalMode") === "recycle";
     if (
+      recycle &&
       !(await confirmAction(
-        "Forget this repository?",
-        "Your files and saved plans will be kept.",
-        "Forget",
+        "Move the entire folder to the Recycle Bin?",
+        p.path +
+          "\n\nAll files and local Git history in this folder will be moved.",
+        "Move to Recycle Bin",
       ))
     )
       return;
-    db = await raw("forget", { project: id });
+    db = await raw("forget", {
+      project: id,
+      confirmed: true,
+      recycle,
+      expectedPath: p.path,
+    });
+    cache.delete(id);
     closePanel();
     picker();
+    toast(
+      recycle
+        ? "Repository moved to the Recycle Bin"
+        : "Removed from Branchline. Local files kept.",
+    );
   },
   dates,
   filters,

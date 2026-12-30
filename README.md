@@ -14,6 +14,12 @@ Launch [Branchline.exe](./dist/Branchline.exe). This unsigned local build requir
 6. Use the terminal icon for Git controls and the adjacent menu for changes, stashes, comparison and optional commit indexing. Native terminal and interactive sessions run with your user permissions and bypass graphical previews.
 7. Use the pull request icon to inspect, create and merge PRs for linked projects. GitHub writes can change a repository without a local clone.
 
+## Remove a repository
+
+Choose the trash icon in Recent repositories. **Keep files on this computer** is selected by default. Confirm to remove only the listing. Saved plans stay available for rebinding, and the GitHub repository is untouched.
+
+For a standalone checkout you can instead choose **Move entire repository to the Recycle Bin**. Review the full path in the second confirmation. This includes local history and untracked files. Branchline refuses to recycle linked worktrees, folders containing another registered checkout and the folder containing the running app. A GitHub-only listing has no file removal option.
+
 ## Authentication and storage
 
 Local Git uses your configured SSH or HTTPS credentials. To connect the GitHub API open **Workspace settings → Sign in → Create token on GitHub**. Select the intended repositories and permissions, then paste the fine-grained token into Branchline's password field and click **Connect account**. Branchline verifies your account and stores the token in Windows Credential Manager. Never send a token in chat.

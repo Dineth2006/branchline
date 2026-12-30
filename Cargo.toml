@@ -17,6 +17,7 @@ tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
 fs2 = "0.4"
 keyring = { version = "3", features = ["windows-native"] }
+trash = { version = "5.4.2", default-features = false, features = ["coinit_multithreaded"] }
 
 
 [build-dependencies]

@@ -296,9 +296,39 @@ impl Service {
                 });
             }
             "forget" => {
+                confirm(&q)?;
                 return store::update(dir, |d| {
                     let id = s(&q, "project")?;
+                    let project = d.get(id)?;
+                    if q["recycle"] == true {
+                        let root = path(project)?;
+                        ensure!(
+                            Path::new(s(&q, "expectedPath")?) == root,
+                            "Repository location changed. Reopen the project list."
+                        );
+                        ensure!(
+                            !d.projects
+                                .iter()
+                                .filter(|p| p.id != id)
+                                .filter_map(|p| p.path.as_ref())
+                                .any(|p| p.starts_with(root)),
+                            "Another registered checkout is inside this folder. Keep local files instead."
+                        );
+                        ensure!(
+                            self.terminal.lock().unwrap().is_none(),
+                            "End the terminal session before moving files."
+                        );
+                        store::recycle_checkout(root, dir)?;
+                    }
                     d.projects.retain(|p| p.id != id);
+                    for plan in d
+                        .plans
+                        .values_mut()
+                        .filter(|p| p.project.as_deref() == Some(id))
+                    {
+                        plan.project = None;
+                        plan.revision += 1;
+                    }
                     Ok(json!(d))
                 });
             }

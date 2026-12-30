@@ -9,6 +9,31 @@ use std::{
 };
 use uuid::Uuid;
 
+pub fn recycle_checkout(root: &Path, workspace: &Path) -> Result<()> {
+    ensure!(
+        root.parent().is_some()
+            && root.canonicalize()? == root
+            && !workspace.canonicalize()?.starts_with(root)
+            && !std::env::current_exe()?.canonicalize()?.starts_with(root),
+        "This repository location is protected or changed. Keep local files instead."
+    );
+    let dotgit = root.join(".git");
+    ensure!(
+        dotgit.is_dir()
+            && dotgit.canonicalize()? == dotgit
+            && !dotgit.join("worktrees").try_exists()?,
+        "Only standalone checkouts can be recycled. Keep local files for shared or linked worktrees."
+    );
+    let _lock = git::lock(root)?;
+    let top = git::git(root, &["rev-parse", "--show-toplevel"])?;
+    ensure!(
+        Path::new(&top).canonicalize()? == root,
+        "The selected folder is no longer the repository root."
+    );
+    trash::delete(root).context("Could not move the checkout to the Recycle Bin. Close apps using it or choose to keep local files.")?;
+    Ok(())
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Project {
     pub id: String,

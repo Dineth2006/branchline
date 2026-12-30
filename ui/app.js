@@ -302,7 +302,7 @@ function renderList() {
           i,
         ) => `<div role="button" tabindex="0" data-act="selectProject" data-id="${esc(p.id)}" class="repo ${pickerId === p.id ? "current" : ""}" aria-pressed="${pickerId === p.id}">
  <span class="folder ${pickerId === p.id ? "" : "f" + ((i % 3) + 1)}">${icon(pickerId === p.id ? "branch" : "folder")}</span><div class="grow"><h4 class="truncate">${esc(label(p))}</h4><span class="mono truncate">${esc(subtitle(p))}</span></div>
- <div class="stats"><span data-count>${p.draft ? p.draft.items.length + " planned" : cache.get(p.id)?.branches != null ? cache.get(p.id).branches + " branches" : p.path ? "Local" : "GitHub"}</span><small>${p.draft ? "Local draft" : ago(p.opened)}</small></div>${ib("open", "arrow-right", "Open " + label(p), p.id)}</div>`,
+ <div class="stats"><span data-count>${p.draft ? p.draft.items.length + " planned" : cache.get(p.id)?.branches != null ? cache.get(p.id).branches + " branches" : p.path ? "Local" : "GitHub"}</span><small>${p.draft ? "Local draft" : ago(p.opened)}</small></div>${p.draft ? "" : ib("forget", "trash-2", "Remove " + label(p) + " from Branchline", p.id)}${ib("open", "arrow-right", "Open " + label(p), p.id)}</div>`,
       )
       .join("") ||
     `<div class="empty"><h3>${filterText ? "No matching projects" : "Start with a repository"}</h3><p>${filterText ? "Try another name or path." : "Choose a local folder or connect a GitHub repository."}</p>${filterText ? btn("clear", "Clear search") : btn("local", "Add existing repository", "folder-open")}</div>`;
