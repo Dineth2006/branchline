@@ -45,6 +45,27 @@ fn constraints_and_import() -> anyhow::Result<()> {
     let mut json = json!({"title":"Plan","schema":1,"revision":1,"id":"p","project":"local","items":[{"id":"a","name":"topic","base":"main","completed":true},{"id":"b","name":"future","base":"main","dependencies":["a"]}]});
     let imported = Plan::import(&json.to_string())?;
     assert!(!imported.items[0].completed);
+    assert_eq!(imported.items[0].phase, 1);
+    let mut phases = json.clone();
+    phases["items"][0]["mergeTarget"] = json!("main");
+    phases["items"][1]["phase"] = json!(2);
+    assert_eq!(Plan::import(&phases.to_string())?.items[1].phase, 2);
+    phases["items"][1]["phase"] = json!(0);
+    assert!(Plan::import(&phases.to_string()).is_err());
+    phases["items"][1]["phase"] = json!(1);
+    phases["items"][0]["mergeTarget"] = json!("future");
+    phases["items"][1]["mergeTarget"] = json!("topic");
+    assert!(Plan::import(&phases.to_string()).is_err());
+    json["canvas"] = json!({"item:a":{"position":[-30,52],"fork":[95,215,-104],"landing":600,"commits":[{"title":"Homepage","done":true,"x":320}]}});
+    let portable = Plan::import(&json.to_string())?;
+    assert_eq!(portable.canvas["item:a"].position, Some([-30., 52.]));
+    assert_eq!(portable.canvas["item:a"].fork, Some([95., 215., -104.]));
+    assert_eq!(portable.canvas["item:a"].landing, Some(600.));
+    assert_eq!(portable.canvas["item:a"].commits[0].x, Some(320.));
+    assert!(!portable.canvas["item:a"].commits[0].done);
+    let mut invalid = json.clone();
+    invalid["canvas"]["item:a"]["commits"][0]["title"] = json!(" ");
+    assert!(Plan::import(&invalid.to_string()).is_err());
     let refs = [("refs/heads/main".into(), "a".repeat(40))]
         .into_iter()
         .collect();

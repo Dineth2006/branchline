@@ -5,12 +5,13 @@ const { chromium } = require("playwright-core"),
 (async () => {
   const browser = await chromium.launch({ channel: "msedge", headless: true });
   try {
-    const page = await browser.newPage({
+    const context = await browser.newContext({
         viewport: { width: 1360, height: 900 },
       }),
+      page = await context.newPage(),
       errors = [];
     page.on("pageerror", (e) => errors.push(String(e)));
-    await page.addInitScript(() => {
+    await context.addInitScript(() => {
       const names = [
         "Atlas Platform",
         "Relay API",
@@ -35,19 +36,25 @@ const { chromium } = require("playwright-core"),
             release: "Release 2.8",
             project: "0",
             revision: 1,
-            items: ["release/2.8", "feature/usage-export", "docs/rollout"].map(
-              (name, i) => ({
-                id: String(i + 1),
-                name,
-                owner: i === 2 ? null : "Maya Chen",
-                base: i === 0 ? "main" : "develop",
-                date: "2027-10-02",
-                notes: i
-                  ? "Prepare changes."
-                  : "Cut the release branch from main once the planned work is ready.",
-                dependencies: [],
-              }),
-            ),
+            canvas: {
+              "base:main": {
+                commits: [{ title: "Project setup", done: true }],
+              },
+              "item:2": { commits: [{ title: "Accounts API", done: false }] },
+            },
+            items: ["frontend", "backend"].map((name, i) => ({
+              id: String(i + 1),
+              name,
+              owner: i === 2 ? null : "Maya Chen",
+              base: "main",
+              mergeTarget: "main",
+              phase: 1,
+              date: "2027-10-02",
+              notes: i
+                ? "Prepare changes."
+                : "Build the homepage and account screens.",
+              dependencies: [],
+            })),
           },
         },
       };
@@ -85,12 +92,50 @@ const { chromium } = require("playwright-core"),
       window.__TAURI__ = {
         core: {
           invoke: async (_, { op, q }) => {
+            if (op === "saveExport") {
+              window.lastExport = q;
+              return !window.cancelSave;
+            }
+            if (op === "export") return structuredClone(q.plan);
+            if (op === "openReview") {
+              window.lastReview = q;
+              return;
+            }
+            if (op === "reviewTitle") {
+              window.reviewTitle = q.title;
+              return;
+            }
+            if (op === "visit") {
+              window.lastVisit = q.url;
+              return;
+            }
+            if (op === "device") {
+              if (q.code === "test-poll")
+                return { connected: true, login: "device-user" };
+              return {
+                user_code: "TEST-CODE",
+                device_code: "test-poll",
+                interval: 0.3,
+                expires_in: 60,
+              };
+            }
             if (op === "tokenLogin") {
               if (q.token !== "fixture-valid") throw Error("GitHub 401");
               return { connected: true, login: "fixture" };
             }
             const r = {
-              deviceConfigured: false,
+              catalog: [
+                "checkout",
+                "status",
+                "cherry-pick",
+                "branch",
+                "stash",
+                "push",
+                "pull",
+              ],
+              usage: { options: [], help: "Test command" },
+              prepare: { directory: projects[0].path },
+              deviceConfigured: !!window.configured,
               chooseFolder: projects[0].path,
               localRemotes: [projects[0].github],
               register: projects[0],
@@ -128,6 +173,7 @@ const { chromium } = require("playwright-core"),
                     target: "after",
                     files: [
                       { path: "hello", added: 1, deleted: 1, status: "M" },
+                      { path: "another", added: 1, deleted: 1, status: "M" },
                     ],
                   },
               validate: {},
@@ -173,6 +219,11 @@ const { chromium } = require("playwright-core"),
     assert.equal(await page.locator(".repo").count(), 4);
     await click("settings");
     await click("login");
+    await click("visit");
+    assert.match(
+      await page.evaluate(() => window.lastVisit),
+      /contents=read&pull_requests=read/,
+    );
     await page.fill("#githubToken", "fixture-invalid");
     await click("tokenLogin");
     await page.waitForSelector("#issue:not([hidden])", { timeout: 3000 });
@@ -181,6 +232,23 @@ const { chromium } = require("playwright-core"),
     await click("tokenLogin");
     await page.waitForSelector("#panel", { state: "hidden", timeout: 3000 });
     assert.match(await page.textContent("#toast"), /@fixture/);
+    await page.evaluate(() => (window.configured = true));
+    await click("settings");
+    await click("login");
+    assert.equal(await page.locator("#githubToken").isVisible(), false);
+    await click("deviceLogin");
+    await page.waitForFunction(
+      () => window.lastVisit === "https://github.com/login/device",
+      null,
+      { timeout: 3000 },
+    );
+    assert.match(await page.textContent("#panel"), /TEST-CODE/);
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#toast").textContent.includes("@device-user"),
+      null,
+      { timeout: 3000 },
+    );
     await click("theme");
     await capture("picker-dark");
     await click("theme");
@@ -196,26 +264,358 @@ const { chromium } = require("playwright-core"),
     assert.equal(await page.inputValue("#folder"), "C:\\Test\\Atlas Platform");
     await click("register");
     await page.waitForSelector(".board canvas", { timeout: 3000 });
+    await page.locator("#toast").waitFor({ state: "hidden", timeout: 6500 });
     await capture("repo");
+    const checkImage = async (name) => {
+      const output = await page.evaluate(() => window.lastExport);
+      assert.equal(output.format, "png");
+      const image = Buffer.from(output.data, "base64");
+      assert.equal(image.toString("ascii", 1, 4), "PNG");
+      assert.ok(image.readUInt32BE(16) >= 1600);
+      fs.writeFileSync(".tools/" + name + ".png", image);
+    };
+    await click("exportRepo");
+    await checkImage("history-export");
+    const point = await page.evaluate(() => {
+      const t = graph.targets.find((t) => t.n.id === "0-5");
+      return { x: t.x, y: t.y };
+    });
+    await page.locator(".board canvas").click({ position: point });
+    assert.equal(await page.locator("#panel").isVisible(), false);
+    assert.equal(
+      await page.locator('#side [data-act="details"]').getAttribute("data-id"),
+      "0-5",
+    );
+    await click("details");
+    await page.waitForSelector(".diff", { timeout: 3000 });
+    const diffBefore = await page.textContent(".diff");
+    await click("expandDetails");
+    assert.ok(await page.locator("#panel.expanded").isVisible());
+    assert.equal(await page.textContent(".diff"), diffBefore);
+    await capture("commit-popup");
+    await click("expandDetails");
+    assert.ok(await page.locator("#panel.drawer:not(.expanded)").isVisible());
+    async function detach(id) {
+      await click("openReview");
+      const seed = await page.evaluate(() => window.lastReview);
+      assert.equal(seed.commit, id);
+      assert.equal(await page.locator("#panel").isVisible(), false);
+      const review = await context.newPage();
+      review.on("pageerror", (e) => errors.push(String(e)));
+      await review.setViewportSize({ width: 530, height: 690 });
+      await review.addInitScript(
+        (data) => (window.branchlineReview = data),
+        seed,
+      );
+      await review.goto(page.url());
+      await review.waitForFunction(() => window.reviewTitle, null, {
+        timeout: 3000,
+      });
+      assert.equal(await review.inputValue("#target"), id);
+      assert.equal(await review.textContent(".diff"), diffBefore);
+      return review;
+    }
+    await page.locator('[data-act="file"]').nth(1).click();
+    const first = await detach("0-5");
+    assert.equal(await first.textContent("#diffTools code"), "another");
+    const another = await page.evaluate(() => {
+      const t = graph.targets.find((t) => t.n.id === "0-6");
+      return { x: t.x, y: t.y };
+    });
+    await page.locator(".board canvas").click({ position: another });
+    await click("details");
+    await page.waitForSelector(".diff", { timeout: 3000 });
+    const second = await detach("0-6");
+    assert.equal(await second.textContent("#diffTools code"), "hello");
+    await first.locator('[data-act="split"]').click({ timeout: 3000 });
+    assert.equal(await first.locator(".diff.side").count(), 0);
+    assert.ok(await second.locator(".diff.side").count());
+    assert.equal(await first.inputValue("#target"), "0-5");
+    await second.screenshot({ path: ".tools/floating.png" });
+    await first.close();
+    await second.close();
+    assert.match(
+      await page.locator('[data-act="dates"]').innerText(),
+      /All history/i,
+    );
+    await click("repoMenu");
+    await capture("actions");
+    const search = page.locator("#actionSearch");
+    await search.fill("checkout");
+    await search.press("Enter");
+    await page.selectOption("#param-branch", "develop", { timeout: 3000 });
+    await click("reviewAction");
+    assert.match(await page.textContent("#ask"), /switch.*develop/);
+    await page.locator('#ask [value="cancel"]').click();
+    await click("advancedGit");
+    assert.equal(await page.inputValue("#arg0"), "develop");
+    await click("backActions");
+    assert.equal(await search.inputValue(), "checkout");
+    await page.locator('[data-act="category"][data-id="Stash"]').click();
+    assert.match(await page.textContent("#matches"), /Pop latest stash/);
+    await search.fill("zzzzzzzz");
+    await search.press("Enter");
+    assert.match(await page.textContent("#matches"), /No matches/);
+    await search.fill("stash");
+    await search.press("ArrowDown");
+    assert.equal(
+      await page.locator("#matches .highlight").getAttribute("data-id"),
+      "1",
+    );
+    await search.fill("git stash pop");
+    await search.press("Enter");
+    assert.equal(await page.textContent("#liveCommand"), "git stash pop");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Control+k");
+    await page.locator('[data-act="category"][data-id="All commands"]').click();
+    await search.fill("git cherry-pick");
+    await search.press("Enter");
+    assert.equal(
+      await page.inputValue("#cmd", { timeout: 3000 }),
+      "cherry-pick",
+    );
+    await click("close");
     await click("theme");
     await capture("repo-dark");
+    const badge = page.locator("#branchCount");
+    await badge.hover({ timeout: 3000 });
+    const keyRows = page.locator("#branchColors button");
+    assert.equal(await keyRows.count(), 4);
+    const swatches = await keyRows.evaluateAll((items) =>
+      items.map((item) => item.style.getPropertyValue("--branch")),
+    );
+    assert.equal(new Set(swatches).size, 4);
+    await capture("branch-colors");
+    await keyRows.nth(1).hover({ timeout: 3000 });
+    assert.equal(
+      await page.evaluate(() => graph.highlight),
+      "refs/heads/develop",
+    );
+    await keyRows.nth(1).click();
+    assert.equal(await page.evaluate(() => graph.options.selected), "1-8");
+    assert.equal(await page.locator("#branchColors").isVisible(), false);
+    await badge.focus();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Escape");
+    assert.equal(await badge.getAttribute("aria-expanded"), "false");
+    await page.mouse.move(5, 5);
+    await click("filters");
+    await click("pickNone");
+    await page.locator('#items input[value="refs/heads/develop"]').check();
+    await click("setFilters");
+    await page.waitForSelector(".board canvas", { timeout: 3000 });
+    await badge.hover();
+    assert.equal(await keyRows.locator("small").count(), 3);
+    assert.equal(
+      await page.evaluate(
+        () => graph.layout.nodes.find((n) => n.id === "1-8").color,
+      ),
+      swatches[1],
+    );
+    await click("filters");
+    await click("pickAll");
+    await click("setFilters");
+    await page.waitForSelector(".board canvas", { timeout: 3000 });
+    const lanes = await page.evaluate(() => {
+      const fixture = [
+        [
+          "v2",
+          ["feature"],
+          ["refs/heads/fix-v2", "refs/remotes/origin/fix-v2"],
+        ],
+        ["merge", ["base", "feature"], ["refs/remotes/origin/fix-v1"]],
+        ["feature", ["v1"], []],
+        ["v1", ["base"], ["refs/heads/fix-v1"]],
+        ["base", ["root"], []],
+        ["root", [], ["refs/heads/main", "refs/remotes/origin/main"]],
+      ].map(([id, parents, labels]) => ({ id, parents, labels, lane: 0 }));
+      graph.options.rows = fixture.map((row, i) => ({
+        ...row,
+        time: Date.now() / 1000 - i * 86400,
+      }));
+      graph.layout = graphLayout(graph.options.rows, null, graph.w, graph.h);
+      graph.paint();
+      const layout = graph.layout;
+      return {
+        rows: Object.fromEntries(layout.nodes.map((n) => [n.id, n.y])),
+        edges: layout.edges.length,
+        bypass: layout.edges.some((e) => e.bypass),
+      };
+    });
+    assert.equal(new Set(Object.values(lanes.rows)).size, 3);
+    assert.equal(lanes.rows.v1, lanes.rows.merge);
+    assert.equal(lanes.rows.feature, lanes.rows.v2);
+    assert.equal(lanes.edges, 6);
+    assert.ok(lanes.bypass);
+    await page
+      .locator(".board canvas")
+      .screenshot({ path: ".tools/three-branches.png" });
     await click("theme");
     await click("details");
     await page.waitForSelector(".diff", { timeout: 3000 });
     await click("split");
     await click("close");
     await click("planning");
+    await page.evaluate(() => {
+      window.fixtureSnap = snap;
+      snap = {};
+      startPlan(blankPlan());
+    });
+    const line = page.locator('.planRail[data-branch="main"]');
+    await line.hover({ position: { x: 95, y: 12 }, timeout: 2500 });
+    assert.ok(await page.locator(".ghostCommit").isVisible());
+    await page.mouse.down();
+    await page.mouse.up();
+    const initial = page.locator(".phasePoint.step").first();
+    assert.equal(await initial.innerText({ timeout: 2500 }), "Initial commit");
+    const pullPoint = async (el, dx, dy) => {
+      const rect = await el.boundingBox();
+      const x = rect.x + rect.width / 2,
+        y = rect.y + rect.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + dx, y + dy, { steps: 12 });
+      await page.mouse.up();
+    };
+    await pullPoint(initial, 128, -104);
+    await page.locator("#itemName").fill("frontend", { timeout: 2500 });
+    await click("commitItem");
+    const rail = page.locator('.planRail[data-branch="frontend"]');
+    for (const [idx, title] of ["home-page", "login"].entries()) {
+      await rail.click({
+        position: { x: 120 * (idx + 1), y: 12 },
+        timeout: 2500,
+      });
+      await page.locator("#commitTitle").fill(title, { timeout: 2500 });
+      await click("saveMilestone");
+    }
+    await pullPoint(page.locator(".phasePoint.step").last(), 140, 104);
+    await page.waitForSelector(".phasePoint.merge", { timeout: 2500 });
+    assert.equal(await page.evaluate(() => plan.items[0].mergeTarget), "main");
+    await page.mouse.move(2, 2);
+    await capture("drag-merge");
+    const mergeX = await page
+      .locator(".phasePoint.merge")
+      .evaluate((el) => el.style.left);
+    await line.click({ position: { x: 740, y: 12 } });
+    await page.locator("#commitTitle").fill("Release notes", { timeout: 2500 });
+    await click("saveMilestone");
+    assert.equal(
+      await page.locator(".phasePoint.merge").evaluate((el) => el.style.left),
+      mergeX,
+    );
+    await pullPoint(page.locator(".phasePoint.merge"), 110, 104);
+    assert.equal(await page.inputValue("#itemPhase", { timeout: 2500 }), "2");
+    await click("close");
+    await click("arrangePlan");
+    const positions = await page.evaluate(() => ({
+      commits: [...graph.cards.values()].flatMap((n) =>
+        n.points.map((p) => p.x),
+      ),
+      merge: graph.merges[0].at,
+    }));
+    assert.deepEqual(positions, { commits: [136, 816, 408, 544], merge: 680 });
+    await page.evaluate(() => {
+      snap = window.fixtureSnap;
+      startPlan(db.plans.p);
+    });
+    await click("toggleTimeline");
+    const front = page.locator('[data-node="item:1"]');
+    await front.locator(".addStep").click({ timeout: 3000 });
+    await page.fill("#commitTitle", "Homepage");
+    await click("saveMilestone");
+    await front.locator(".commitStep input").check();
+    await front.locator(".addStep").click();
+    await page.fill("#commitTitle", "Account settings");
+    await click("saveMilestone");
+    assert.match(await front.innerText(), /1 \/ 2 done/);
+    await click("fit");
     await capture("plan");
+    const draftBefore = await page.evaluate(() => JSON.stringify(plan));
+    await click("exportPlan");
+    await click("planBrief");
+    const brief = await page.evaluate(() => window.lastExport.data);
+    assert.match(brief, /\[x\] Homepage/);
+    assert.match(brief, /frontend → main/);
+    assert.match(brief, /Maya Chen/);
+    assert.doesNotMatch(brief, /item:1/);
+    await page.evaluate(() => (window.cancelSave = true));
+    await click("exportPlan");
+    await click("planImage");
+    assert.ok(await page.locator("#panel").isVisible());
+    await page.evaluate(() => (window.cancelSave = false));
+    await click("planImage");
+    await checkImage("cards-export");
+    assert.equal(await page.evaluate(() => JSON.stringify(plan)), draftBefore);
     await click("theme");
     await capture("plan-dark");
-    await click("addBranch");
+    await click("toggleTimeline");
+    assert.equal(await page.locator(".phasePoint.merge").count(), 2);
+    assert.equal(await page.locator(".phasePoint.step").count(), 4);
+    await click("nextPhase");
+    assert.equal(await page.inputValue("#itemPhase"), "2");
+    assert.equal(await page.inputValue("#itemBase"), "main");
+    assert.equal(await page.inputValue("#mergeTarget"), "");
+    await page.fill("#mergeTarget", "main");
+    await page.fill("#itemName", "payments");
+    await click("commitItem");
+    await page
+      .locator(".phasePoint.branch")
+      .filter({ hasText: "payments" })
+      .click({ timeout: 3000 });
+    await page.locator('#panel [data-act="milestone"]').click();
+    await page.fill("#commitTitle", "Checkout");
+    await click("saveMilestone");
+    assert.equal(await page.locator(".phasePoint.merge").count(), 3);
+    assert.equal(await page.locator(".phaseBar").count(), 2);
+    await capture("timeline");
+    await click("arrangePlan");
+    const arranged = await page.evaluate(() => JSON.stringify(plan));
+    await click("arrangePlan");
+    assert.equal(await page.evaluate(() => JSON.stringify(plan)), arranged);
+    await click("exportPlan");
+    await click("planImage");
+    await checkImage("timeline-export");
+    await click("toggleTimeline");
+    const drag = async (locator, dx, dy) => {
+      const box = await locator.boundingBox();
+      const x = box.x + box.width / 2,
+        y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + dx, y + dy, { steps: 8 });
+      await page.mouse.up();
+    };
+    await drag(front.locator(".nodeHead"), 20, 10);
+    assert.ok(await page.evaluate(() => plan.canvas["item:1"].position));
+    await front
+      .locator(".output")
+      .dragTo(page.locator('[data-node="item:2"] .input'), { timeout: 3000 });
+    assert.equal(
+      await page.inputValue("#itemBase", { timeout: 3000 }),
+      "item:1",
+    );
+    await click("close");
+    await drag(front.locator(".output"), 82, 88);
+    await click("forkNode");
+    assert.equal(await page.inputValue("#itemBase"), "item:1");
     await page.fill("#itemName", "demo/new");
     await click("commitItem");
+    await page.waitForSelector(".branchNode:nth-of-type(5)", { timeout: 3000 });
     await click("save");
     await page.setViewportSize({ width: 740, height: 650 });
     await capture("narrow");
     await click("repo");
     await capture("smallrepo");
+    await click("repoMenu");
+    await capture("small-actions");
+    assert.equal(
+      await page
+        .locator("#panel")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+      true,
+    );
+    await click("close");
     await click("home");
     await capture("smallpicker");
     assert.deepEqual(errors, []);

@@ -236,7 +236,7 @@ impl Service {
                     Ok(json!(data))
                 });
             }
-            "authState" => return Ok(json!(Github::connect()?.authenticated())),
+            "authState" => return Ok(json!(github::has_login())),
             "settings" => {
                 return store::update(dir, |d| {
                     let mode = s(&q, "mode")?;

@@ -77,7 +77,69 @@ fn client() -> Result<Client> {
 fn credential() -> Result<keyring::Entry> {
     Ok(keyring::Entry::new("dev.branchline.desktop", "github.com")?)
 }
+// GitHub rotates refresh tokens. Serialize renewal and account changes.
+static LOGIN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Session {
+    client_id: String,
+    access_token: String,
+    refresh_token: String,
+    expires: i64,
+}
+impl Session {
+    fn from_response(id: &str, data: &V, now: i64) -> Result<Self> {
+        let field = |key: &str| {
+            data[key]
+                .as_str()
+                .filter(|v| !v.is_empty())
+                .map(String::from)
+                .context("Incomplete GitHub session. Sign in again.")
+        };
+        Ok(Self {
+            client_id: id.into(),
+            access_token: field("access_token")?,
+            refresh_token: field("refresh_token")?,
+            expires: now.saturating_add(
+                data["expires_in"]
+                    .as_i64()
+                    .filter(|n| *n > 0)
+                    .context("Missing GitHub expiration")?,
+            ),
+        })
+    }
+}
+fn resolve_session(
+    saved: &str,
+    now: i64,
+    renew: impl FnOnce(V) -> Result<V>,
+) -> Result<(String, Option<String>)> {
+    if !saved.starts_with('{') {
+        return Ok((saved.into(), None));
+    }
+    let old: Session =
+        serde_json::from_str(saved).context("Invalid GitHub session. Sign in again.")?;
+    if old.expires > now + 90 {
+        return Ok((old.access_token, None));
+    }
+    let data = renew(
+        json!({"client_id":old.client_id,"grant_type":"refresh_token","refresh_token":old.refresh_token}),
+    )?;
+    ensure!(
+        data["error"].is_null(),
+        "Could not renew GitHub access. Sign in again."
+    );
+    let next = Session::from_response(&old.client_id, &data, now)?;
+    let encoded = serde_json::to_string(&next)?;
+    Ok((next.access_token, Some(encoded)))
+}
+fn environment_token() -> Option<String> {
+    std::env::var("GH_TOKEN").ok().filter(|s| !s.is_empty())
+}
+pub fn has_login() -> bool {
+    environment_token().is_some() || credential().and_then(|e| Ok(e.get_password()?)).is_ok()
+}
 pub fn disconnect() -> Result<()> {
+    let _guard = LOGIN.lock().unwrap();
     credential()?.delete_credential()?;
     Ok(())
 }
@@ -88,6 +150,9 @@ pub fn configured_id() -> Option<String> {
         .filter(|id| !id.trim().is_empty())
 }
 pub fn save_login(token: &str) -> Result<V> {
+    store_login(token, None)
+}
+fn store_login(token: &str, session: Option<Session>) -> Result<V> {
     ensure!(
         std::env::var("GH_TOKEN").unwrap_or_default().is_empty(),
         "GH_TOKEN overrides saved sign-ins. Remove it from the app environment to switch accounts."
@@ -105,7 +170,12 @@ pub fn save_login(token: &str) -> Result<V> {
     let login = profile["login"]
         .as_str()
         .context("GitHub did not return an account name.")?;
-    credential()?.set_password(token)?;
+    let _guard = LOGIN.lock().unwrap();
+    if let Some(session) = session {
+        credential()?.set_password(&serde_json::to_string(&session)?)?;
+    } else {
+        credential()?.set_password(token)?;
+    }
     Ok(json!({"connected":true,"login":login}))
 }
 pub fn device(code: Option<&str>, custom_id: Option<&str>) -> Result<V> {
@@ -124,19 +194,31 @@ pub fn device(code: Option<&str>, custom_id: Option<&str>) -> Result<V> {
     } else {
         "device/code"
     };
-    let v: V = client()?
+    let v = oauth(endpoint, body)?;
+    if let Some(token) = v["access_token"].as_str() {
+        let session = if v["refresh_token"].is_string() {
+            Some(Session::from_response(
+                &id,
+                &v,
+                chrono::Utc::now().timestamp(),
+            )?)
+        } else {
+            None
+        };
+        return store_login(token, session);
+    }
+    Ok(
+        json!({"error":v["error"],"device_code":v["device_code"],"user_code":v["user_code"],"interval":v["interval"],"expires_in":v["expires_in"]}),
+    )
+}
+fn oauth(endpoint: &str, body: V) -> Result<V> {
+    Ok(client()?
         .post(format!("https://github.com/login/{endpoint}"))
         .header("Accept", "application/json")
         .json(&body)
         .send()?
         .error_for_status()?
-        .json()?;
-    if let Some(token) = v["access_token"].as_str() {
-        return save_login(token);
-    }
-    Ok(
-        json!({"error":v["error"],"device_code":v["device_code"],"user_code":v["user_code"],"interval":v["interval"],"expires_in":v["expires_in"]}),
-    )
+        .json()?)
 }
 pub trait Api {
     fn call(&self, method: &str, path: &str, data: V) -> Result<V>;
@@ -156,10 +238,21 @@ impl Github {
         self.token.is_some()
     }
     pub fn connect() -> Result<Self> {
-        let token = std::env::var("GH_TOKEN")
-            .ok()
-            .filter(|s| !s.is_empty())
-            .or_else(|| credential().ok()?.get_password().ok());
+        let _guard = LOGIN.lock().unwrap();
+        let token = if let Some(t) = environment_token() {
+            Some(t)
+        } else if let Ok(saved) = credential()?.get_password() {
+            let (token, update) =
+                resolve_session(&saved, chrono::Utc::now().timestamp(), |body| {
+                    oauth("oauth/access_token", body)
+                })?;
+            if let Some(value) = update {
+                credential()?.set_password(&value)?;
+            }
+            Some(token)
+        } else {
+            None
+        };
         Ok(Self {
             client: client()?,
             token,
@@ -435,4 +528,33 @@ pub fn merge(api: &dyn Api, repo: &str, review: &V, method: &str) -> Result<V> {
     Ok(
         json!({"merged":after["merged"]==true,"pull":compact(&after),"error":result.err().map(|e|e.to_string())}),
     )
+}
+
+#[cfg(test)]
+mod session_tests {
+    use super::*;
+    #[test]
+    fn rotation_and_legacy_tokens() -> Result<()> {
+        let initial = json!({"access_token":"a","refresh_token":"r","expires_in":600});
+        let saved = serde_json::to_string(&Session::from_response("client", &initial, 0)?)?;
+        for (value, expected) in [("pat", "pat"), (&saved, "a")] {
+            assert_eq!(
+                resolve_session(value, 100, |_| panic!())?,
+                (expected.into(), None)
+            );
+        }
+        let (token, updated) = resolve_session(&saved, 520, |body| {
+            assert_eq!(
+                body,
+                json!({"client_id":"client","grant_type":"refresh_token","refresh_token":"r"})
+            );
+            Ok(json!({"access_token":"b","refresh_token":"next","expires_in":600}))
+        })?;
+        assert_eq!(token, "b");
+        let rotated: Session = serde_json::from_str(&updated.unwrap())?;
+        assert_eq!(rotated.refresh_token, "next");
+        assert_eq!(rotated.expires, 1120);
+        assert!(resolve_session(&saved, 601, |_| Ok(json!({"error":"expired"}))).is_err());
+        Ok(())
+    }
 }

@@ -631,8 +631,7 @@ main {
   border-color: #74e2c0;
 }
 .key.future:before {
-  border-color: #bca4ff;
-  border-top-style: dashed;
+  border-color: #ffac67;
 }
 .key.commit:before,
 .key.selected:before {
@@ -642,7 +641,19 @@ main {
   border-radius: 50%;
 }
 .key.selected:before {
+  box-shadow:
+    0 0 0 2px var(--rail),
+    0 0 0 3px #74e2c0;
+}
+.key.commit:before,
+.key.selected:before {
   background: #74e2c0;
+}
+.board .plot:not(:has(.split)) {
+  background:
+    linear-gradient(#ffffff08 1px, transparent 1px),
+    linear-gradient(90deg, #ffffff08 1px, transparent 1px);
+  background-size: 64px 64px;
 }
 .plot,
 .preview .stage {
@@ -729,6 +740,277 @@ main {
   position: relative;
   min-height: 0;
   overflow: hidden;
+}
+.planPlot {
+  background: var(--graph);
+  grid-template-rows: 38px minmax(0, 1fr) 36px;
+}
+.planPlot .ticks,
+.planPlot .caption {
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 18px;
+  display: flex;
+  font-size: 10px;
+}
+.nodeStage {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  background: radial-gradient(circle, #354358 1px, transparent 1.3px);
+  outline-offset: -3px;
+}
+.nodeStage:active {
+  cursor: grabbing;
+}
+.phaseBar {
+  position: absolute;
+  pointer-events: none;
+  border-left: 1px dashed #466078;
+  padding: 8px 12px;
+  font:
+    12px Plex,
+    monospace;
+  white-space: nowrap;
+  color: #b9cde5;
+  background: linear-gradient(#719bcc15, transparent 50px);
+}
+.nodeWorld .phasePoint {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  border: none;
+  z-index: 1;
+  background: transparent;
+  color: var(--tone);
+}
+.phasePoint i {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 3px solid var(--tone);
+  background: #132030;
+}
+.phasePoint:is(.branch, .done, .merge) i {
+  background: var(--tone);
+}
+.phasePoint.merge i {
+  border-radius: 3px;
+  transform: rotate(45deg);
+  box-shadow: 0 0 0 3px #101a29;
+}
+.phasePoint:is(:focus-visible, :hover, .picked) i {
+  outline: 2px solid var(--tone);
+  outline-offset: 4px;
+}
+.phasePoint span {
+  position: absolute;
+  top: 31px;
+  max-width: 112px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  font:
+    12px Inter,
+    sans-serif;
+  color: #ecf3fc;
+}
+.phasePoint.branch span,
+.phasePoint.merge span {
+  top: auto;
+  bottom: 30px;
+  font:
+    600 12px Plex,
+    monospace;
+  color: var(--tone);
+  padding: 4px 6px;
+  border-radius: 5px;
+  background: #1e2e42;
+}
+.phasePoint.done span {
+  text-decoration: line-through;
+  color: #a4b6c9;
+}
+.lineEditor .planRail {
+  position: absolute;
+  height: 24px;
+  transform: translateY(-50%);
+  background: linear-gradient(var(--tone), var(--tone)) center / 100% 3px
+    no-repeat;
+  cursor: crosshair;
+}
+.lineEditor .wires,
+.lineEditor .phasePoint span {
+  pointer-events: none;
+}
+.lineEditor .phasePoint.step span {
+  background: #101722;
+  padding: 3px 5px;
+  border-radius: 4px;
+}
+.lineEditor .phasePoint {
+  cursor: grab;
+}
+.lineEditor .phasePoint.emptyRoot i {
+  visibility: hidden;
+}
+.lineEditor .emptyRoot {
+  pointer-events: none;
+}
+.lineEditor .phasePoint.branch span {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.lineEditor .ghostCommit {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  width: 13px;
+  height: 13px;
+  background: var(--tone);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--tone) 25%, transparent);
+}
+.lineEditor.drawing {
+  cursor: grabbing;
+}
+.branchNode .phaseLink {
+  width: 100%;
+  justify-content: flex-start;
+  color: var(--tone);
+  padding: 3px 14px 8px;
+  font-size: 11px;
+  min-height: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.nodeWorld {
+  position: absolute;
+  transform-origin: 0 0;
+  top: 0;
+  left: 0;
+}
+.wires {
+  position: absolute;
+  overflow: visible;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+  stroke-width: 2.6;
+  fill: none;
+}
+.branchNode {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 216px;
+  border: 1px solid #405168;
+  background: #172334;
+  border-radius: 12px;
+  box-shadow: 0 8px 18px #03071144;
+  color: #eef5ff;
+}
+.branchNode.picked {
+  border-color: var(--tone);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone) 15%, transparent);
+}
+.nodeHead,
+.nodeMeta,
+.commitStep {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 15px;
+}
+.nodeHead {
+  height: 43px;
+  border-radius: 11px 11px 0 0;
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 12%, #172334);
+  font-size: 14px;
+}
+.nodeHead .icon {
+  margin-left: auto;
+  border: none;
+  min-width: 22px;
+  width: 22px;
+  padding: 0;
+  color: inherit;
+}
+.nodeMeta {
+  justify-content: space-between;
+  font-size: 11px;
+  color: #b2c2d6;
+  padding-block: 10px;
+}
+.nodeMeta span:last-child {
+  white-space: nowrap;
+}
+.branchNode .socket {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  top: 13px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 3px solid #101a29;
+  background: var(--tone);
+  padding: 0;
+  min-height: 0;
+  cursor: crosshair;
+}
+.branchNode .input {
+  left: -10px;
+}
+.branchNode .output {
+  right: -10px;
+}
+.branchNode .output:after {
+  content: "+";
+  color: #101a29;
+  font: bold 13px/11px Inter;
+}
+.branchNode .socket:hover {
+  transform: scale(1.35);
+  background: #fff;
+}
+.branchNode .addStep,
+.commitStep button {
+  color: #c6d5e9;
+  justify-content: start;
+  font-size: 12px;
+  min-height: 28px;
+  padding: 4px 0;
+}
+.branchNode .addStep {
+  width: 100%;
+  border-top: 1px solid #2c3d52;
+  border-radius: 0 0 11px 11px;
+  padding: 9px 14px;
+  color: var(--tone);
+}
+.commitStep {
+  padding-bottom: 5px;
+}
+.commitStep input {
+  accent-color: var(--tone);
+  cursor: pointer;
+}
+.commitStep input:checked + button {
+  text-decoration: line-through;
+  color: #9caec1;
+}
+.commitStep button {
+  display: block;
+  text-align: left;
+  flex: 1;
 }
 canvas {
   width: 100%;
@@ -860,6 +1142,76 @@ dd {
   color: var(--soft);
   background: #29394c;
 }
+#branchKey {
+  position: relative;
+  z-index: 3;
+  padding-block: 8px;
+}
+#branchCount {
+  display: inline-block;
+  min-height: 26px;
+  vertical-align: middle;
+}
+#branchCount[aria-expanded="true"] {
+  color: white;
+  background: #384d66;
+}
+#branchColors {
+  position: absolute;
+  top: calc(100% - 4px);
+  left: -8px;
+  width: min(304px, 54vw);
+  max-height: min(310px, 40vh);
+  overflow: auto;
+  padding: 6px;
+  background: #172334;
+  border: 1px solid #3a4e66;
+  box-shadow: 0 12px 32px #050c1870;
+  border-radius: 10px;
+}
+#branchColors button {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  font:
+    12px Plex,
+    monospace;
+  color: #edf4ff;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-height: 28px;
+  padding: 5px 10px;
+}
+#branchColors button::before {
+  content: "";
+  flex: none;
+  width: 22px;
+  height: 12px;
+  background:
+    radial-gradient(circle, var(--branch) 4px, transparent 4.5px),
+    linear-gradient(var(--branch), var(--branch)) center / 100% 2px no-repeat;
+}
+#branchColors button:is(:hover, :focus-visible) {
+  background: #29394c;
+  color: var(--branch);
+}
+#branchColors small {
+  margin-left: auto;
+  color: #adbed2;
+  white-space: nowrap;
+  font:
+    11px Inter,
+    sans-serif;
+}
+#branchColors button[aria-disabled="true"] {
+  cursor: default;
+}
+@media (max-width: 1150px) {
+  #branchCount span {
+    display: none;
+  }
+}
 .badge.draft,
 .notice.draft {
   background: var(--warn);
@@ -900,12 +1252,88 @@ dialog::backdrop {
 dialog.wide {
   width: min(780px, 94vw);
 }
+.palette {
+  display: grid;
+  grid-template-columns: 176px minmax(0, 1fr);
+  gap: 18px;
+}
+.palette .groups {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-right: 1px solid var(--line);
+  padding-right: 12px;
+}
+.palette .groups button {
+  justify-content: flex-start;
+  min-height: 34px;
+  padding: 6px 10px;
+}
+#matches {
+  margin-top: 10px;
+  height: clamp(225px, 48vh, 410px);
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+#matches .item {
+  padding: 9px 12px;
+  border-radius: 7px;
+  border-color: transparent;
+}
+#matches .highlight {
+  background: var(--wash);
+  color: var(--accent);
+}
+@media (max-height: 720px), (max-width: 620px) {
+  .palette {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .palette .groups {
+    flex-direction: row;
+    flex-wrap: wrap;
+    border: 0;
+    padding: 0 0 5px;
+  }
+  .palette .groups button {
+    flex: none;
+  }
+  #matches {
+    height: 35vh;
+  }
+}
 dialog.drawer {
   margin: 0 0 0 auto;
   height: 100dvh;
   max-height: 100dvh;
   border-radius: 0;
   width: min(800px, 96vw);
+}
+dialog.drawer.expanded {
+  margin: auto;
+  border-radius: 14px;
+  width: 96vw;
+  height: 94dvh;
+}
+.expanded .diff {
+  font-size: 13px;
+}
+.detached #panel {
+  width: 100vw;
+  max-width: 100vw;
+  height: 100dvh;
+  border: 0;
+  margin: 0;
+  border-radius: 0;
+}
+.detached .diff {
+  font-size: 12px;
+}
+.detached .content {
+  overflow-wrap: anywhere;
+}
+.detached .content .line label {
+  min-width: 0;
 }
 .modalhead {
   position: sticky;

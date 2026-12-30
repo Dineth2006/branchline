@@ -21,6 +21,29 @@ pub struct Plan {
     #[serde(default)]
     pub release: Option<String>,
     pub items: Vec<Item>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub canvas: BTreeMap<String, CanvasNode>,
+}
+#[derive(Clone, Serialize, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct CanvasNode {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fork: Option<[f64; 3]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub landing: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<[f64; 2]>,
+    #[serde(default)]
+    pub commits: Vec<PlannedCommit>,
+}
+#[derive(Clone, Serialize, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct PlannedCommit {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x: Option<f64>,
+    pub title: String,
+    #[serde(default)]
+    pub done: bool,
 }
 #[derive(Clone, Serialize, Deserialize, Debug)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -36,12 +59,17 @@ pub struct Item {
     pub notes: String,
     #[serde(default)]
     pub merge_target: Option<String>,
+    #[serde(default = "first_phase")]
+    pub phase: u16,
     #[serde(default)]
     pub dependencies: Vec<String>,
     #[serde(default)]
     pub completed: bool,
     #[serde(default)]
     pub pinned: Option<String>,
+}
+fn first_phase() -> u16 {
+    1
 }
 fn visit<'a>(
     p: &'a Plan,
@@ -79,6 +107,37 @@ impl Plan {
         let mut assigned = 0;
         let mut checked = BTreeSet::new();
         for i in &self.items {
+            ensure!((1..=256).contains(&i.phase), "Choose phase 1 to 256");
+            if let Some(parent) = i
+                .base
+                .strip_prefix("item:")
+                .and_then(|id| self.items.iter().find(|p| p.id == id))
+            {
+                ensure!(
+                    parent.phase <= i.phase,
+                    "A branch cannot start before its base"
+                );
+            }
+            let mut cursor = i;
+            for _ in 0..=self.items.len() {
+                let Some(target) = cursor
+                    .merge_target
+                    .as_ref()
+                    .and_then(|name| self.items.iter().find(|p| &p.name == name))
+                else {
+                    break;
+                };
+                ensure!(target.id != i.id, "Circular planned merge");
+                ensure!(
+                    target.phase <= cursor.phase,
+                    "Merge target starts in a later phase"
+                );
+                ensure!(
+                    target.phase == cursor.phase || target.merge_target.is_none(),
+                    "Merge target already merged in an earlier phase"
+                );
+                cursor = target;
+            }
             ensure!(
                 !i.id.is_empty() && ids.insert(&i.id),
                 "Duplicate or empty item ID"
@@ -87,7 +146,7 @@ impl Plan {
                 .chain(i.merge_target.iter())
                 .chain((!i.base.starts_with("item:") && i.base != "virtual").then_some(&i.base))
             {
-                if checked.insert(s) {
+                if checked.insert(s.as_str()) {
                     git::valid_name(s)?
                 }
             }
@@ -115,6 +174,38 @@ impl Plan {
             }
         }
         let mut seen = BTreeSet::new();
+        ensure!(self.canvas.len() <= 1024, "Too many canvas nodes");
+        for (key, node) in &self.canvas {
+            if let Some(id) = key.strip_prefix("item:") {
+                ensure!(
+                    self.items.iter().any(|i| i.id == id),
+                    "Missing planned branch"
+                );
+            } else {
+                let base = key.strip_prefix("base:").context("Invalid canvas node")?;
+                if base != "virtual" && checked.insert(base) {
+                    git::valid_name(base)?;
+                }
+            }
+            ensure!(
+                node.position
+                    .into_iter()
+                    .flatten()
+                    .chain(node.fork.into_iter().flatten())
+                    .chain(node.landing)
+                    .chain(node.commits.iter().filter_map(|c| c.x))
+                    .all(|v| v.is_finite() && v.abs() <= 1_000_000.),
+                "Invalid node position"
+            );
+            ensure!(
+                node.commits.len() <= 256
+                    && node
+                        .commits
+                        .iter()
+                        .all(|c| !c.title.trim().is_empty() && c.title.chars().count() <= 200),
+                "Use up to 256 planned commits per branch with titles of 1 to 200 characters"
+            );
+        }
         for i in &self.items {
             visit(self, &i.id, &mut BTreeSet::new(), &mut seen)?
         }
@@ -125,6 +216,11 @@ impl Plan {
     pub fn portable(&self) -> Self {
         let mut v = self.clone();
         v.project = None;
+        for node in v.canvas.values_mut() {
+            for commit in &mut node.commits {
+                commit.done = false;
+            }
+        }
         for item in &mut v.items {
             item.completed = false;
         }

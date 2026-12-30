@@ -282,71 +282,6 @@ function list() {
   );
   filterList();
 }
-function repoMenu() {
-  const local = proj.path,
-    gui = local && db.mode !== "terminal";
-  modal(
-    "Repository actions",
-    (!local
-      ? listing(
-          "attach",
-          "",
-          "Locate local repository",
-          "Use an existing checkout of " + proj.github,
-          "folder-open",
-        )
-      : "") +
-      (local
-        ? listing(
-            "git",
-            "",
-            "Git controls",
-            db.mode || "Hybrid",
-            "square-terminal",
-          ) +
-          listing(
-            "status",
-            "",
-            "Working tree & stashes",
-            "Review local changes",
-            "list",
-          ) +
-          listing(
-            "compare",
-            "",
-            "Compare revisions",
-            "Select any two commits or branches",
-            "arrow-up-down",
-          )
-        : "") +
-      (gui
-        ? listing(
-            "index",
-            "",
-            "Build commit index",
-            "Speed up history queries on large repositories",
-            "history",
-          )
-        : "") +
-      (proj.github
-        ? listing("pulls", "", "Pull requests", proj.github, "git-pull-request")
-        : "") +
-      listing(
-        "manageProject",
-        proj.id,
-        "Manage repository",
-        "Locate folder or link GitHub",
-        "folder",
-      ) +
-      listing(
-        "refreshSummary",
-        "",
-        "Refresh",
-        "Reload repository data",
-        "refresh-cw",
-      ),
-  );
-}
 function commitMenu(id) {
   const gui = proj.path && db.mode !== "terminal";
   modal(
@@ -380,15 +315,15 @@ function commitMenu(id) {
 let comparison = null,
   diffFile,
   sideBySide = true;
-async function details(id) {
+async function details(id, seed = null) {
   const token = modal("Commit details", info("Loading commit…"), "drawer");
   const r =
     rows.find((c) => c.id === id)?.detail || (await call("inspect", { id }));
   if (token !== modalId) return;
   const [title, ...body] = r.message.split("\n");
-  modal(
+  const view = modal(
     "Commit details",
-    `<div class="between"><h2>${esc(title)}</h2>${ib("context", "ellipsis", "Commit actions", r.id)}</div>
+    `<div class="between"><h2>${esc(title)}</h2>${detached ? "" : ib("context", "ellipsis", "Commit actions", r.id)}</div>
  ${body.length ? `<p class="code">${esc(body.join("\n").trim())}</p>` : ""}
  <div class="line"><code class="grow">${esc(r.id)}</code>${ib("copy", "copy", "Copy commit ID", r.id)}</div>
  ${facts([
@@ -402,13 +337,58 @@ async function details(id) {
  <h3>Changes</h3>${comparisonFields(r.id, r.parents)}`,
     "drawer",
   );
-  await compare();
+  $("files").dataset.commit = r.id;
+  if (seed) restoreFields(seed);
+  await compare(seed?.file);
+  if (detached && view === modalId)
+    await raw("reviewTitle", {
+      title: detached.name + " · " + r.id.slice(0, 8) + " · " + title,
+    });
 }
+function restoreFields(seed) {
+  $("base").value = seed.base;
+  $("target").value = seed.target;
+  $("mergeBase").checked = seed.mergeBase;
+}
+async function loadReview(seed) {
+  proj = { id: seed.project, github: seed.github };
+  sideBySide = seed.sideBySide;
+  if (seed.commit) await details(seed.commit, seed);
+  else {
+    modal("Compare revisions", comparisonFields(), "drawer");
+    restoreFields(seed);
+    await compare(seed.file);
+    await raw("reviewTitle", { title: seed.name + " · " + seed.target });
+  }
+  if (!$("files")?.querySelector(".scroll")) return;
+  $("panel").scrollTop = seed.scroll;
+  $("patch").scrollTop = seed.patchScroll;
+  $("patch").scrollLeft = seed.patchLeft;
+  $("files").querySelector(".scroll").scrollTop = seed.filesScroll;
+}
+actions.openReview = async () => {
+  const current = modalId;
+  await call("openReview", {
+    name: label(proj),
+    github: proj.github,
+    commit: $("files").dataset.commit,
+    base: val("base"),
+    target: val("target"),
+    mergeBase: $("mergeBase").checked,
+    sideBySide,
+    file: $("diffTools").firstChild ? diffFile?.path : null,
+    scroll: $("panel").scrollTop,
+    patchScroll: $("patch").scrollTop,
+    patchLeft: $("patch").scrollLeft,
+    filesScroll: $("files").querySelector(".scroll")?.scrollTop || 0,
+  });
+  if (current === modalId) closePanel();
+};
 function comparisonFields(id = "", parents = []) {
   return `<div class="line"><label>Base<input list="parents" id="base" value="${esc(parents[0])}" placeholder="First parent"><datalist id="parents">${parents.map((p) => `<option value="${esc(p)}"></option>`).join("")}</datalist></label>${ib("swap", "arrow-up-down", "Swap revisions")}${field("Target", "target", id || "HEAD")}</div>
  <div class="between">${check("Compare from merge base", "mergeBase") + primary("runCompare", "Compare")}</div><div id="files"></div><div id="diffTools"></div><div id="patch"></div>`;
 }
-async function compare() {
+async function compare(preferredFile) {
   const token = modalId;
   $("files").textContent = "Comparing…";
   $("patch").replaceChildren();
@@ -427,7 +407,13 @@ async function compare() {
   $("files").innerHTML =
     `<div class="between"><h4>${r.files.length} changed files</h4><code>${r.base.slice(0, 9)} → ${r.target.slice(0, 9)}</code></div>
  <div class="scroll">${r.files.map((f, i) => listing("file", i, (f.from ? f.from + " → " : "") + f.path, f.status + " · " + (f.binary ? "Binary" : f.submodule ? "Submodule" : "+" + f.added + "  −" + f.deleted), "file-text")).join("") || info("No changes between these revisions.")}</div>`;
-  if (r.files.length) await showFile(0);
+  if (r.files.length)
+    await showFile(
+      Math.max(
+        0,
+        r.files.findIndex((f) => f.path === preferredFile),
+      ),
+    );
 }
 async function showFile(i) {
   const c = comparison,
@@ -525,31 +511,6 @@ async function changes() {
     "wide",
   );
 }
-let commandList;
-async function gitPanel(cmd = "", preset = []) {
-  if (db.mode === "terminal") return shell();
-  const token = modal(
-    "Git controls",
-    info("Reading installed commands…"),
-    "wide",
-  );
-  commandList ??= await raw("catalog");
-  if (token !== modalId) return;
-  modal(
-    "Git controls",
-    `<div class="between"><p>${commandList.length} available commands</p>${db.mode === "graphical" ? "" : btn("shell", term ? "Resume terminal" : "Terminal", "square-terminal")}</div>
- <div class="two">${field("Search", "cmdSearch", "", "Filter commands") + choose("Command", "cmd", commandList, cmd || "status")}</div>
- <div id="cmdForm" class="stack"></div>`,
-    "wide",
-  );
-  $("cmdSearch").oninput = () => {
-    const names = commandList.filter((c) => c.includes(val("cmdSearch")));
-    $("cmd").innerHTML = options(names, val("cmdSearch"));
-    $("cmd").onchange();
-  };
-  $("cmd").onchange = () => guard(() => commandForm([]));
-  await commandForm(preset);
-}
 async function commandForm(preset) {
   const cmd = val("cmd"),
     ref = $("cmdForm");
@@ -591,9 +552,8 @@ function args() {
     ...Array.from($("arguments").querySelectorAll("input"), (n) => n.value),
   ].filter(Boolean);
 }
-async function execute() {
-  const a = args(),
-    preview = await call("prepare", { args: a });
+async function execute(a = args()) {
+  const preview = await call("prepare", { args: a });
   const text = [
     preview.directory,
     "git " + a.map((x) => JSON.stringify(x)).join(" "),
@@ -616,6 +576,7 @@ async function runJob(op, q = {}) {
   );
   const r = await call(op, { ...q, confirmed: true, request });
   const result = r.result || r;
+  lastOutput = { project: proj.id, result };
   modal(
     result.ok ? "Git completed" : "Git needs attention",
     `<pre>${esc([result.stdout, result.stderr, result.truncated ? "Output truncated" : ""].filter(Boolean).join("\n") || "Completed successfully.")}</pre>
@@ -785,14 +746,18 @@ async function login() {
   modal(
     "Sign in to GitHub",
     `
-  ${configured ? primary("deviceLogin", "Continue with GitHub") : ""}
+  <p>Connect private repositories, publish planned branches and manage pull requests. Local Git works without signing in.</p>
+  ${configured ? "<p>Authorize Branchline in your browser using a one-time code.</p>" + primary("deviceLogin", "Continue with GitHub") : info("Browser sign-in needs a registered GitHub App. This build can open GitHub with token permissions already selected.")}
+  <details ${configured ? "" : "open"}><summary>Advanced authentication</summary><div class="stack">
   <h4>Personal access token</h4>
-  <p>Create a fine-grained token for the repositories you want to use. Grant read access for browsing, Pull requests write to open PRs and Contents write to create branches or merge.</p>
-  ${btn("visit", "Create token on GitHub", "external-link", "outline", "https://github.com/settings/personal-access-tokens/new")}
+  <p>Choose a permission preset, select your repositories on GitHub, then generate and paste the token.</p>
+  <div class="cluster">${btn("visit", "Read only", "external-link", "outline", "https://github.com/settings/personal-access-tokens/new?name=Branchline&contents=read&pull_requests=read")}
+  ${btn("visit", "Manage branches and PRs", "external-link", "outline", "https://github.com/settings/personal-access-tokens/new?name=Branchline&contents=write&pull_requests=write")}</div>
   <label>GitHub token<input type="password" id="githubToken" autocomplete="off" spellcheck="false" placeholder="Paste token here"></label>
   <small>Branchline verifies your account with GitHub before saving the token in Windows Credential Manager.</small>
   ${primary("tokenLogin", "Connect account")}
-  ${configured ? "" : '<details><summary>Use a GitHub app instead</summary><div class="stack"><p>For device sign-in, use a registered app with device flow enabled.</p>' + field("Public client ID", "clientId", "", "Client ID, never a secret") + btn("deviceLogin", "Continue with GitHub", "cloud") + "</div></details>"}`,
+  </div></details>
+  ${configured ? "" : '<details><summary>Use your own GitHub App</summary><div class="stack"><p>For device sign-in, use a registered app with device flow enabled.</p>' + field("Public client ID", "clientId", "", "Client ID, never a secret") + btn("deviceLogin", "Continue with GitHub", "cloud") + "</div></details>"}`,
   );
   const input = $("githubToken");
   $("panel").addEventListener("close", () => (input.value = ""), {
@@ -819,14 +784,16 @@ async function tokenLogin() {
   await signedIn(result);
 }
 async function deviceLogin() {
+  const start = modalId;
   const clientId = val("clientId");
   if ($("clientId") && !clientId)
     throw Error("Enter your app’s public client ID.");
   const d = await raw("device", { clientId });
+  if (start !== modalId || !$("panel").open) return;
   if (!d.device_code) throw Error(d.error || "Sign-in unavailable");
   modal(
     "Sign in to GitHub",
-    `<p>Enter this code on GitHub’s device page.</p><h2>${esc(d.user_code)}</h2>${btn("visit", "Open GitHub", "external-link", "primary", "https://github.com/login/device")}${btn("stopLogin", "Cancel")}`,
+    `<p>Enter this one-time code at github.com/login/device. Check the app name before authorizing.</p><div class="between"><h2>${esc(d.user_code)}</h2>${btn("copy", "Copy code", "copy", "outline", d.user_code)}</div><small>Waiting for authorization...</small>${btn("visit", "Reopen GitHub", "external-link", "primary", "https://github.com/login/device")}${btn("stopLogin", "Cancel")}`,
   );
   const id = modalId,
     deadline = Date.now() + d.expires_in * 1000;
@@ -835,6 +802,7 @@ async function deviceLogin() {
     if (id !== modalId || !$("panel").open) return;
     if (Date.now() > deadline) throw Error("Device code expired");
     const r = await raw("device", { code: d.device_code, clientId });
+    if (id !== modalId || !$("panel").open) return;
     if (r.connected) {
       await signedIn(r);
       return;
@@ -844,6 +812,7 @@ async function deviceLogin() {
     deviceTimer = setTimeout(() => guard(checkDevice), interval);
   }
   deviceTimer = setTimeout(() => guard(checkDevice), interval);
+  await visit("https://github.com/login/device");
 }
 
 Object.assign(actions, {
@@ -851,16 +820,17 @@ Object.assign(actions, {
   help: () =>
     modal(
       "Using Branchline",
-      `<h4>Explore</h4><p>Select a project to preview it. Open it with the arrow or Enter. In the graph, drag to pan, use Ctrl + wheel to zoom and select a point for changes. Right-click for actions.</p>
+      `<h4>Explore</h4><p>Open a project with the arrow or Enter. Drag to pan, use Ctrl + wheel to zoom and select a point to update the sidebar. Choose View commit details for comparisons. Right-click for actions.</p>
  ${facts([
    ["Move between points", "Arrow keys"],
    ["Inspect", "Enter"],
    ["Zoom", "− / +"],
    ["Reset zoom", "0"],
+   ["Repository actions", "Ctrl + K"],
    ["Save plan", "Ctrl + S"],
    ["Close panel", "Escape"],
  ])}
- <h4>Plan</h4><p>Dashed lines are proposals. Use the plan title to share drafts or review branch creation. Save draft only updates local data.</p>
+ <h4>Plan</h4><p>Drag cards to arrange them. Drag + to empty space to add a branch or planned commit, or onto another planned branch to change its base. Use the plan title to auto-arrange, share drafts or review branch creation. Saving a draft only updates local data.</p>
  <h4>GitHub</h4><p>Use workspace settings to connect with a fine-grained token or a GitHub app. Link an owner/repository in Manage repository.</p>
  ${btn("settings", "Workspace settings", "settings")}`,
     ),
@@ -1000,9 +970,8 @@ Object.assign(actions, {
       return selectNode(n, false);
     }
   },
-  repoMenu,
   context: commitMenu,
-  details,
+  details: (id) => details(id),
   compare: (id) => {
     modal("Compare revisions", comparisonFields(id), "drawer");
     return compare();
@@ -1033,7 +1002,7 @@ Object.assign(actions, {
   visitCommit: (id) => visit(commitUrl(id)),
   git: (cmd) => gitPanel(cmd),
   arg: () => addArg(),
-  execute,
+  execute: () => execute(),
   interactive: () => shell(args()),
   shell: () => shell(),
   stop: async () => {
@@ -1130,6 +1099,17 @@ Object.assign(actions, {
 });
 document.addEventListener("keydown", (e) => {
   if ($("panel").open || $("ask").open) return;
+  if (
+    screen === "plan" &&
+    e.shiftKey &&
+    !e.ctrlKey &&
+    !e.altKey &&
+    !e.metaKey &&
+    e.key.toLowerCase() === "a"
+  ) {
+    e.preventDefault();
+    editItem();
+  }
   if ((e.metaKey || e.ctrlKey) && e.key === "s" && screen === "plan") {
     e.preventDefault();
     guard(savePlan);

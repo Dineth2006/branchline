@@ -9,7 +9,88 @@ const colors = [
   "#dcdd77",
 ];
 const refLabel = (s) => s.replace(/^refs\/(heads|remotes|tags)\//, "");
-function graphLayout(rows, plan, width, height, mini = false, refs = {}) {
+const isBranch = (ref) => /^refs\/(heads|remotes)\//.test(ref);
+const isTrunk = (ref) =>
+  /^refs\/(heads|remotes\/origin)\/(main|master)$/.test(ref);
+function branchColors(refs) {
+  const palette = [
+    "#ff5375",
+    "#ffd052",
+    "#39e6a1",
+    "#35cdf9",
+    "#d883ff",
+    "#ff9454",
+    "#889fff",
+    "#ff83c7",
+  ];
+  const names = [...new Set(refs.filter(isBranch))].sort(
+    (a, b) =>
+      Number(isTrunk(b)) - Number(isTrunk(a)) ||
+      Number(a.startsWith("refs/remotes/")) -
+        Number(b.startsWith("refs/remotes/")) ||
+      a.localeCompare(b),
+  );
+  // Generate additional bright hues instead of recycling a short palette.
+  return new Map(
+    names.map((name, i) => [
+      name,
+      palette[i] ?? `hsl(${(i * 137.508) % 360} 85% 68%)`,
+    ]),
+  );
+}
+// Git records parents, not branch ownership. Reserve visible tips before
+// following first parents so a newer branch cannot consume an older tip.
+function branchLanes(rows) {
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const tips = [];
+  for (const row of rows) {
+    for (const ref of row.labels || []) {
+      if (!isBranch(ref)) continue;
+      const name = ref.replace(/^refs\/(heads|remotes\/origin)\//, "");
+      const priority =
+        (ref.startsWith("refs/heads/") ? 0 : 2) +
+        (["main", "master"].includes(name) ? 0 : 1);
+      tips.push({ row, name, priority, ref });
+    }
+  }
+  tips.sort((a, b) => a.priority - b.priority || a.name.localeCompare(b.name));
+  const lanes = new Map(),
+    assigned = new Map(),
+    owners = new Map();
+  for (const { row, name, ref } of tips) {
+    if (assigned.has(row.id)) continue;
+    if (!lanes.has(name)) lanes.set(name, lanes.size);
+    assigned.set(row.id, lanes.get(name));
+    owners.set(row.id, ref);
+  }
+  for (const { row } of tips) {
+    let parent = byId.get(row.parents[0]);
+    while (parent && !assigned.has(parent.id)) {
+      assigned.set(parent.id, assigned.get(row.id));
+      owners.set(parent.id, owners.get(row.id));
+      parent = byId.get(parent.parents[0]);
+    }
+  }
+  // Preserve topology lanes for history whose tips are outside this page.
+  for (const row of rows) {
+    if (!assigned.has(row.id))
+      assigned.set(row.id, lanes.size + (row.lane ?? 0));
+  }
+  return { assigned, owners };
+}
+function graphLayout(
+  rows,
+  plan,
+  width,
+  height,
+  mini = false,
+  refs = {},
+  swatches = branchColors([
+    ...Object.keys(refs),
+    ...rows.flatMap((row) => row.labels || []),
+  ]),
+) {
+  const { assigned, owners } = branchLanes(rows);
   const nodes = [],
     edges = [],
     byId = new Map(),
@@ -22,7 +103,9 @@ function graphLayout(rows, plan, width, height, mini = false, refs = {}) {
     .map(([k, v]) => [refLabel(k), v]);
   const rank = new Map();
   for (const c of [...rows].reverse()) {
-    const lane = c.lane ?? 0;
+    const lane = assigned.get(c.id);
+    const owner = owners.get(c.id);
+    const branches = (c.labels || []).filter(isBranch);
     const parents = c.parents.map((id) => byId.get(id)).filter(Boolean);
     const index = Math.max(
       (levels.get(lane) ?? -1) + 1,
@@ -33,23 +116,50 @@ function graphLayout(rows, plan, width, height, mini = false, refs = {}) {
       ...c,
       lane,
       index,
-      color: colors[lane % colors.length],
+      owner,
+      branches,
+      color: swatches.get(owner) ?? colors[lane % colors.length],
       kind: "commit",
       labels: (c.labels || []).map(refLabel),
     };
     nodes.push(node);
     byId.set(c.id, node);
+    const previous = lanes.get(lane);
     levels.set(lane, index);
     lanes.set(lane, node);
-    for (const p of parents)
+    for (const p of parents) {
+      const merging = c.parents[0] !== p.id;
+      const path = merging ? p : node;
       edges.push({
         a: p,
         b: node,
-        color: parents.length > 1 && p.lane !== lane ? p.color : node.color,
+        bypass: p.lane === lane && previous !== p,
+        merging,
+        owner: path.owner,
+        color: path.color,
       });
+    }
     if (c.parents.length > parents.length) node.cut = true;
   }
   const live = [...lanes.keys()].sort((a, b) => a - b);
+  if (
+    !plan &&
+    !mini &&
+    live.length >= 3 &&
+    nodes.some((n) => n.lane === live[0] && isTrunk(n.owner))
+  ) {
+    // Keep a fork and its descendants on the same side of the trunk.
+    const above = new Set();
+    const seen = new Set([live[0]]);
+    let forks = 0;
+    for (const { a, b, merging } of edges) {
+      if (merging || a.lane === b.lane || seen.has(b.lane)) continue;
+      seen.add(b.lane);
+      if (a.lane === live[0] ? forks++ % 2 : above.has(a.lane))
+        above.add(b.lane);
+    }
+    live.sort((a, b) => (above.has(a) ? -a : a) - (above.has(b) ? -b : b));
+  }
   const roots = new Map();
   for (const [name, oid] of names)
     if (byId.has(oid)) roots.set(name, byId.get(oid));
@@ -137,6 +247,7 @@ function graphLayout(rows, plan, width, height, mini = false, refs = {}) {
     : Math.max(width, end + labelWidth);
   const hasChildren = new Set(edges.filter((e) => !e.dash).map((e) => e.a));
   for (const n of nodes) {
+    n.hasChildren = hasChildren.has(n);
     n.x =
       n.kind === "base" || (last === 1 && nodes.length === 1)
         ? end
@@ -156,7 +267,7 @@ function graphLayout(rows, plan, width, height, mini = false, refs = {}) {
       nodes.push(n);
     }
   }
-  return { nodes, edges, width: world, height: h, axis };
+  return { nodes, edges, width: world, height: h, axis, swatches };
 }
 class BranchCanvas {
   constructor(host, options) {
@@ -194,6 +305,7 @@ class BranchCanvas {
       h,
       this.mini,
       this.options.refs,
+      this.options.swatches,
     );
     const v = this.view;
     if (v.scale == null) {
@@ -258,9 +370,9 @@ class BranchCanvas {
     if (!this.layout) return;
     const c = this.ctx,
       { nodes, edges, axis } = this.layout;
-    c.clearRect(0, 0, this.w, this.h);
+    if (!this.exporting) c.clearRect(0, 0, this.w, this.h);
     const mini = this.mini;
-    if (!mini) {
+    if (!mini && !this.exporting) {
       const percent = this.host
         .closest(".board")
         .querySelector("[data-act=reset]");
@@ -320,6 +432,10 @@ class BranchCanvas {
       c.setLineDash([]);
       c.lineWidth = 1.9;
     }
+    const liveGraph = !mini && !axis;
+    const active = this.highlight;
+    const activeOwner =
+      active && nodes.find((n) => n.branches?.includes(active))?.owner;
     for (const edge of edges) {
       const a = this.point(edge.a),
         b = this.point(edge.b);
@@ -330,15 +446,46 @@ class BranchCanvas {
         Math.min(a.y, b.y) > this.h
       )
         continue;
-      c.strokeStyle = edge.color;
+      const highlighted = active && edge.owner === activeOwner;
+      c.strokeStyle = highlighted
+        ? this.layout.swatches.get(active)
+        : edge.color;
+      c.globalAlpha = active && !highlighted ? 0.22 : 1;
+      c.lineWidth = liveGraph
+        ? highlighted
+          ? 4.5
+          : isTrunk(edge.owner)
+            ? 3.8
+            : 2.7
+        : 1.9;
       c.setLineDash(edge.dash ? [5, 7] : []);
       c.beginPath();
       c.moveTo(a.x, a.y);
       const dx = Math.min((b.x - a.x) * 0.52, 60);
-      if (a.y === b.y) c.lineTo(b.x, b.y);
+      if (edge.bypass) {
+        const offset = mini ? -10 : -56;
+        c.bezierCurveTo(
+          a.x + dx,
+          a.y + offset,
+          b.x - dx,
+          b.y + offset,
+          b.x,
+          b.y,
+        );
+      } else if (a.y === b.y) c.lineTo(b.x, b.y);
       else {
-        const end = Math.min(b.x, a.x + Math.max(2 * dx, 110));
-        c.bezierCurveTo(a.x + dx, a.y, end - dx, b.y, end, b.y);
+        const span = Math.min(b.x - a.x, 130);
+        const start = edge.merging ? b.x - span : a.x;
+        const end = start + span;
+        c.lineTo(start, a.y);
+        c.bezierCurveTo(
+          start + span * 0.54,
+          a.y,
+          end - span * 0.54,
+          b.y,
+          end,
+          b.y,
+        );
         c.lineTo(b.x, b.y);
       }
       c.stroke();
@@ -351,6 +498,9 @@ class BranchCanvas {
       if (x < -200 || x > this.w + 10 || y < -20 || y > this.h + 20) continue;
       const focus = !mini && n.id === this.options.selected,
         prop = n.kind === "plan";
+      const matches = active && n.owner === activeOwner;
+      c.globalAlpha = active && !matches ? 0.25 : 1;
+      c.lineWidth = 1.9;
       if (n.cut || n.kind === "base") {
         c.setLineDash(n.missing || n.cut ? [3, 5] : []);
         c.strokeStyle = n.color;
@@ -369,13 +519,31 @@ class BranchCanvas {
         c.lineWidth = l;
         c.stroke();
       };
-      if (focus) dot(12, n.color + "0e", n.color + "66", 1);
+      if (focus) dot(11, "#101a27", n.color, 1.6);
       dot(
-        prop ? 6.5 : focus ? 6 : mini ? 4 : 4,
-        focus && !prop ? n.color : "#111c28",
+        prop
+          ? 6.5
+          : focus
+            ? 6
+            : liveGraph
+              ? Math.min(5, 5 * this.view.scale)
+              : 4,
+        liveGraph || (focus && !prop) ? n.color : "#111c28",
         n.color,
-        1.9,
+        liveGraph ? 1 : 1.9,
       );
+      if (liveGraph && n.branches.length > 1) {
+        const step = (2 * Math.PI) / n.branches.length;
+        n.branches.forEach((ref, i) => {
+          c.beginPath();
+          c.arc(x, y, 8, i * step, (i + 1) * step);
+          c.strokeStyle = this.layout.swatches.get(ref);
+          c.lineWidth = 2.5;
+          c.stroke();
+        });
+      }
+      if (matches && n.branches.includes(active))
+        dot(14, "transparent", this.layout.swatches.get(active), 2);
       if (prop) {
         c.fillStyle = n.color;
         c.fillRect(x - 2.5, y - 0.75, 5, 1.5);
@@ -389,7 +557,9 @@ class BranchCanvas {
           text =
             (name.length > 22 ? name.slice(0, 20) + "…" : name) +
             (n.labels.length > 1 ? " +" + (n.labels.length - 1) : "");
-        c.font = "11px Plex, monospace";
+        c.font = liveGraph
+          ? "bold 12px Plex, monospace"
+          : "11px Plex, monospace";
         const width = c.measureText(text).width + 16;
         let lx = x + 16,
           ly = y - 13;
@@ -400,7 +570,7 @@ class BranchCanvas {
           lx = x - width - 9;
           ly = y - 34;
         }
-        if (!axis && edges.some((e) => e.a === n && e.b.y === n.y)) ly = y - 34;
+        if (!axis && n.hasChildren) ly = y - 34;
         if (ly < 0) ly = y + 10;
         const rect = [lx, ly, width, 26];
         if (
@@ -413,7 +583,7 @@ class BranchCanvas {
           continue;
         used.push(rect);
         target.rect = rect;
-        c.fillStyle = "#233243";
+        c.fillStyle = "#152234";
         c.beginPath();
         c.roundRect(...rect, 5);
         c.fill();
@@ -421,16 +591,8 @@ class BranchCanvas {
         c.fillText(text, lx + 8, ly + 17);
       }
     }
-    if (!mini)
-      this.hint(
-        this.hover ||
-          this.targets.find(
-            (t) =>
-              t.n.id === this.options.selected &&
-              t.n.kind === "commit" &&
-              !axis,
-          ),
-      );
+    c.globalAlpha = 1;
+    if (!mini) this.hint(this.hover);
   }
   hint(t) {
     if (!this.tip) return;
@@ -446,6 +608,11 @@ class BranchCanvas {
     const desc = document.createElement("span");
     desc.textContent = n.subject || n.item?.owner || "";
     el.append(code, desc);
+    if (this.hover && n.labels.length > 1) {
+      const refs = document.createElement("small");
+      refs.textContent = n.labels.join(", ");
+      el.append(refs);
+    }
     if (this.hover && n.author) {
       const meta = document.createElement("small");
       meta.textContent =
@@ -547,7 +714,7 @@ class BranchCanvas {
       const nodes = this.layout.nodes;
       let idx = nodes.findIndex((n) => n.id === this.options.selected);
       if (e.key === "Enter" && nodes[idx]) {
-        this.options.select(nodes[idx], false);
+        guard(() => details(nodes[idx].id));
         return;
       }
       if (!e.key.startsWith("Arrow") || !nodes.length) return;
