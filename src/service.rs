@@ -196,6 +196,9 @@ fn prepare(p: &Path, args: &[String]) -> Result<V> {
     Ok(preview)
 }
 impl Service {
+    pub fn has_active_work(&self) -> bool {
+        !self.jobs.lock().unwrap().is_empty() || self.terminal.lock().unwrap().is_some()
+    }
     pub fn new(dir: PathBuf) -> Self {
         Self {
             dir,

@@ -809,6 +809,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     db = await raw("state");
     picker();
     ready = true;
+    startUpdates().catch(() => {});
     connected = await raw("authState");
     footer();
   } catch (e) {

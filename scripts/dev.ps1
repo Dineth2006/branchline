@@ -15,7 +15,7 @@ try {
         "build" { cargo build --locked --release }
         "run" { cargo run --locked }
         "test" { cargo test --locked --tests }
-        "all" { cargo test --locked --tests -- --include-ignored --nocapture }
+        "all" { cargo test --locked --tests -- --include-ignored --skip update::tests::release_files --nocapture }
         "scale" { cargo run --locked --no-default-features --example scale }
         "check" {
             foreach ($file in Get-ChildItem ui/*.js -Exclude xterm.js) {

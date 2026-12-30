@@ -1,0 +1,3 @@
+• A new Windows installer with Start menu integration and an optional desktop shortcut.
+• Automatic startup checks and signed updates with release notes.
+• Check for updates at any time in Workspace settings.
