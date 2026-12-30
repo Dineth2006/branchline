@@ -44,7 +44,7 @@ function settings() {
  )}
  ${check("Low-resource mode", "low", db.low)}
  <small>Use smaller history pages, skip untracked scans and rename detection, and defer GitHub refresh for local projects.</small>
- <div class="card stack"><h4>GitHub</h4><p id="auth">${connected ? "Login available" : "Connect an installed GitHub App to manage private repositories and pull requests."}</p>
+ <div class="card stack"><h4>GitHub</h4><p id="auth">${connected ? "Login available" : "Connect your GitHub account to manage private repositories and pull requests."}</p>
  <div class="cluster">${btn("login", connected ? "Sign in again" : "Sign in", "cloud") + (connected ? btn("logout", "Clear login") : "")}</div></div>
  <div class="actions cluster">${btn("close", "Cancel") + primary("preferences", "Save settings")}</div>`,
   );
@@ -781,7 +781,48 @@ async function pull(number) {
 }
 async function login() {
   clearTimeout(deviceTimer);
-  const d = await raw("device");
+  const configured = await raw("deviceConfigured");
+  modal(
+    "Sign in to GitHub",
+    `
+  ${configured ? primary("deviceLogin", "Continue with GitHub") : ""}
+  <h4>Personal access token</h4>
+  <p>Create a fine-grained token for the repositories you want to use. Grant read access for browsing, Pull requests write to open PRs and Contents write to create branches or merge.</p>
+  ${btn("visit", "Create token on GitHub", "external-link", "outline", "https://github.com/settings/personal-access-tokens/new")}
+  <label>GitHub token<input type="password" id="githubToken" autocomplete="off" spellcheck="false" placeholder="Paste token here"></label>
+  <small>Branchline verifies your account with GitHub before saving the token in Windows Credential Manager.</small>
+  ${primary("tokenLogin", "Connect account")}
+  ${configured ? "" : '<details><summary>Use a GitHub app instead</summary><div class="stack"><p>For device sign-in, use a registered app with device flow enabled.</p>' + field("Public client ID", "clientId", "", "Client ID, never a secret") + btn("deviceLogin", "Continue with GitHub", "cloud") + "</div></details>"}`,
+  );
+  const input = $("githubToken");
+  $("panel").addEventListener("close", () => (input.value = ""), {
+    once: true,
+  });
+  input.onkeydown = (e) => {
+    if (e.key === "Enter")
+      $("panel").querySelector('[data-act="tokenLogin"]').click();
+  };
+}
+async function signedIn(result) {
+  connected = true;
+  hosted = {};
+  closePanel();
+  footer();
+  toast("Connected to GitHub as @" + result.login);
+  if (proj?.github) await refresh();
+}
+async function tokenLogin() {
+  const token = val("githubToken");
+  if (!token) throw Error("Enter a GitHub token first.");
+  $("githubToken").value = "";
+  const result = await raw("tokenLogin", { token });
+  await signedIn(result);
+}
+async function deviceLogin() {
+  const clientId = val("clientId");
+  if ($("clientId") && !clientId)
+    throw Error("Enter your app’s public client ID.");
+  const d = await raw("device", { clientId });
   if (!d.device_code) throw Error(d.error || "Sign-in unavailable");
   modal(
     "Sign in to GitHub",
@@ -793,12 +834,9 @@ async function login() {
   async function checkDevice() {
     if (id !== modalId || !$("panel").open) return;
     if (Date.now() > deadline) throw Error("Device code expired");
-    const r = await raw("device", { code: d.device_code });
+    const r = await raw("device", { code: d.device_code, clientId });
     if (r.connected) {
-      connected = true;
-      closePanel();
-      footer();
-      toast("GitHub connected");
+      await signedIn(r);
       return;
     }
     if (r.error === "slow_down") interval += 5000;
@@ -823,7 +861,7 @@ Object.assign(actions, {
    ["Close panel", "Escape"],
  ])}
  <h4>Plan</h4><p>Dashed lines are proposals. Use the plan title to share drafts or review branch creation. Save draft only updates local data.</p>
- <h4>GitHub</h4><p>Link an owner/repository in Manage repository. Sign-in requires a GitHub App with device flow enabled and BRANCHLINE_CLIENT_ID configured.</p>
+ <h4>GitHub</h4><p>Use workspace settings to connect with a fine-grained token or a GitHub app. Link an owner/repository in Manage repository.</p>
  ${btn("settings", "Workspace settings", "settings")}`,
     ),
   preferences: async () => {
@@ -987,6 +1025,8 @@ Object.assign(actions, {
     ),
   runFetch: () => runJob("fetch", { remote: val("remote") }),
   login,
+  tokenLogin,
+  deviceLogin,
   logout: async () => {
     await raw("disconnect");
     connected = await raw("authState");

@@ -16,7 +16,9 @@ Launch [Branchline.exe](./dist/Branchline.exe). This unsigned local build requir
 
 ## Authentication and storage
 
-Local Git uses your configured SSH or HTTPS credentials. The API reads public data anonymously. For device sign-in, register a GitHub App with device flow enabled, install it on the intended repositories and provide its public client ID through `BRANCHLINE_CLIENT_ID` before launching. Enter the one-time code only on GitHub's device page. The app stores the access token in Windows Credential Manager. Sign in again when it expires. A process-level `GH_TOKEN` takes precedence over the saved login. Never put a token in a URL, plan, source file or chat. Clearing the saved login does not remove environment variables.
+Local Git uses your configured SSH or HTTPS credentials. To connect the GitHub API open **Workspace settings → Sign in → Create token on GitHub**. Select the intended repositories and permissions, then paste the fine-grained token into Branchline's password field and click **Connect account**. Branchline verifies your account and stores the token in Windows Credential Manager. Never send a token in chat.
+
+For device sign-in select **Use a GitHub app instead** and supply the public client ID of a registered app with device flow enabled. Builds and launch environments can also supply `BRANCHLINE_CLIENT_ID`. A process-level `GH_TOKEN` takes precedence over the saved login. Clearing the saved login does not remove environment variables.
 
 See [backend permissions](./resources/backend.md#github-management-without-cloning). Remote Git credentials can differ from the API identity. Drafts, preferences and projects live in `%LOCALAPPDATA%\dev.branchline.desktop\workspace.json`. Forget leaves drafts and repository files intact.
 

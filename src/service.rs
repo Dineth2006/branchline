@@ -316,7 +316,20 @@ impl Service {
             }
             "catalog" => return Ok(json!(catalog()?)),
             "usage" => return usage(s(&q, "command")?),
-            "device" => return github::device(q["code"].as_str()),
+            "deviceConfigured" => return Ok(json!(github::configured_id().is_some())),
+            "device" | "tokenLogin" => {
+                let result = if op == "device" {
+                    github::device(q["code"].as_str(), q["clientId"].as_str())?
+                } else {
+                    github::save_login(s(&q, "token")?)?
+                };
+                if result["connected"] == true {
+                    self.cache.lock().unwrap().clear();
+                    self.reviews.lock().unwrap().clear();
+                    self.preview.lock().unwrap().take();
+                }
+                return Ok(result);
+            }
             "disconnect" => {
                 self.cache.lock().unwrap().clear();
                 self.reviews.lock().unwrap().clear();

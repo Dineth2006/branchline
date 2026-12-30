@@ -85,7 +85,12 @@ const { chromium } = require("playwright-core"),
       window.__TAURI__ = {
         core: {
           invoke: async (_, { op, q }) => {
+              if(op==="tokenLogin"){
+                if(q.token!=="fixture-valid")throw Error("GitHub 401");
+                return {connected:true,login:"fixture"};
+              }
             const r = {
+                deviceConfigured:false,
               chooseFolder: projects[0].path,
               localRemotes: [projects[0].github],
               register: projects[0],
@@ -159,6 +164,16 @@ const { chromium } = require("playwright-core"),
     }
     await page.locator(".current").waitFor({ timeout: 4000 });
     await capture("picker");
+    await click("settings");
+    await click("login");
+    await page.fill("#githubToken","fixture-invalid");
+    await click("tokenLogin");
+    await page.waitForSelector("#issue:not([hidden])",{timeout:3000});
+    assert.equal(await page.inputValue("#githubToken"),"");
+    await page.fill("#githubToken","fixture-valid");
+    await click("tokenLogin");
+    await page.waitForSelector("#panel",{state:"hidden",timeout:3000});
+    assert.match(await page.textContent("#toast"),/@fixture/);
     await click("theme");
     await capture("picker-dark");
     await click("theme");
