@@ -115,6 +115,8 @@ See [backend permissions](./resources/backend.md#github-management-without-cloni
 
 ## Development
 
+See the [Phase 5 verification report](./resources/phase-5.md) for Windows test results, performance measurements and remaining release checks.
+
 This workspace includes an isolated Rust toolchain under ignored `.tools`. On a fresh checkout use stable Rust MSVC with rustfmt and Clippy, Visual Studio C++ build tools, Git, WebView2 and Node with npm. No global Rust settings are required by the workspace script.
 
 | PowerShell command | Purpose |
@@ -124,6 +126,7 @@ This workspace includes an isolated Rust toolchain under ignored `.tools`. On a 
 | `./scripts/dev.ps1 test` | Offline integration suite using disposable repositories and mock GitHub responses |
 | `./scripts/dev.ps1 all` | Include installed Git form audit and anonymous GitHub reads |
 | `./scripts/dev.ps1 smoke` | Hidden WebView smoke test with isolated state |
+| `./scripts/dev.ps1 release-smoke` | Optimized desktop smoke test. Run `build` afterwards to replace the instrumented executable before distribution. |
 | `./scripts/dev.ps1 scale` | Build and remove synthetic 100k and 1M histories. Allow time and disk space |
 | `./scripts/dev.ps1 build` | Produce target/release/branchline.exe |
 | `./scripts/measure-idle.ps1` | Sample the release application and its WebView processes, then close the test instance |

@@ -92,6 +92,21 @@ const { chromium } = require("playwright-core"),
       window.__TAURI__ = {
         core: {
           invoke: async (_, { op, q }) => {
+            if (op === "projectPreview" && window.delayProject === q.project) {
+              await new Promise((resolve) => (window.finishPreview = resolve));
+              return { history: { rows: [] } };
+            }
+            if (op === "overview" && window.staleOverview)
+              return {
+                error: "Rate limited",
+                stale: {
+                  open: 3,
+                  merged: 2,
+                  pulls: [],
+                  asOf: "2026-12-20T10:00:00Z",
+                },
+              };
+            if (op === "graph") window.graphQuery = q;
             if (op === "saveExport") {
               window.lastExport = q;
               return !window.cancelSave;
@@ -210,6 +225,18 @@ const { chromium } = require("playwright-core"),
     }
     await page.locator(".current").waitFor({ timeout: 4000 });
     await capture("picker");
+    await page.evaluate(() => (window.delayProject = "1"));
+    await page.locator('.repo[data-id="1"]').click();
+    await page.waitForFunction(() => !!window.finishPreview);
+    await page.locator('.repo[data-id="0"]').click();
+    await page.waitForFunction(() =>
+      document
+        .querySelector("#previewStats")
+        .textContent.includes("148 commits"),
+    );
+    await page.evaluate(() => window.finishPreview());
+    assert.match(await page.textContent("#previewStats"), /148 commits/);
+    assert.equal(await page.evaluate(() => graph.layout.nodes.length), 33);
     await click("forget");
     assert.equal(await page.inputValue("#removalMode"), "keep");
     await page.selectOption("#removalMode", "recycle");
@@ -276,6 +303,38 @@ const { chromium } = require("playwright-core"),
     };
     await click("exportRepo");
     await checkImage("history-export");
+    await page.evaluate(async () => {
+      db.low = true;
+      window.staleOverview = true;
+      await refresh();
+    });
+    assert.equal(await page.evaluate(() => window.graphQuery.limit), 100);
+    await click("summaryNote");
+    assert.match(await page.textContent("#panel"), /Rate limited/);
+    await click("close");
+    assert.match(
+      await page.textContent("#side"),
+      /Cached GitHub activity.*2026/,
+    );
+    await page.evaluate(() => (window.staleOverview = false));
+    await click("summaryNote");
+    await click("refreshSummary");
+    await page.waitForFunction(() => hosted.open === 6);
+    assert.doesNotMatch(
+      await page.textContent("#side"),
+      /Cached GitHub activity/,
+    );
+    await page.evaluate(() => (db.low = false));
+    for (const range of ["7", "all"]) {
+      await click("dates");
+      await page.selectOption("#period", range);
+      await click("setDates");
+      await page.waitForSelector(".board canvas", { timeout: 3000 });
+      assert.equal(
+        await page.evaluate(() => window.graphQuery.since === 0),
+        range === "all",
+      );
+    }
     const point = await page.evaluate(() => {
       const t = graph.targets.find((t) => t.n.id === "0-5");
       return { x: t.x, y: t.y };

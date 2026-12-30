@@ -1,4 +1,4 @@
-param([ValidateSet("build","run","check","test","all","scale","smoke")][string]$Action="build")
+param([ValidateSet("build","run","check","test","all","scale","smoke","release-smoke")][string]$Action="build")
 $ErrorActionPreference="Stop"
 Push-Location (Join-Path $PSScriptRoot "..")
 try {
@@ -26,6 +26,7 @@ try {
             if ($LASTEXITCODE) { throw "Run cargo fmt" }
             cargo clippy --locked --all-targets -- -D warnings
         }
+        "release-smoke" { cargo run --locked --release --features smoke-test -- --smoke-test }
         "smoke" { cargo run --locked -- --smoke-test }
     }
     if ($LASTEXITCODE) { throw "Branchline $Action failed" }

@@ -47,6 +47,7 @@ let db = { projects: [], plans: {} },
   cursor = null,
   stats = {},
   hosted = {},
+  overviewSeq = 0,
   period = "all",
   custom = {},
   filter = [],
@@ -431,7 +432,17 @@ function spanText() {
 }
 const branchNames = () =>
   Object.keys(snap.refs || {}).filter((k) => !k.startsWith("refs/tags/"));
-async function refresh(more = false) {
+function overviewTime() {
+  if (!hosted.asOf) return "";
+  return (
+    "<small>" +
+    (hosted.error ? "Cached GitHub activity" : "GitHub updated") +
+    " · " +
+    esc(stamp(Date.parse(hosted.asOf) / 1000)) +
+    "</small>"
+  );
+}
+async function refresh(more = false, requestGithub = false) {
   const version = ++seq;
   loading = true;
   graphError = "";
@@ -445,17 +456,17 @@ async function refresh(more = false) {
   renderProject();
   const current = () => seq === version && screen !== "picker";
   const interval = range();
-  if (proj?.github && (!db.low || !proj.path)) {
+  if (proj?.github && (!db.low || !proj.path || requestGithub)) {
+    const request = ++overviewSeq;
     call("overview", interval)
       .then((v) => {
-        if (!current()) return;
-        hosted = v.stale || v;
-        if (v.error) summaryError = v.error;
+        if (!current() || request !== overviewSeq) return;
+        hosted = v.stale ? { ...v.stale, error: v.error } : v;
         renderSide();
       })
       .catch((e) => {
-        if (current()) {
-          summaryError = String(e);
+        if (current() && request === overviewSeq) {
+          hosted = { error: String(e) };
           renderSide();
         }
       });
@@ -665,18 +676,19 @@ function renderSide() {
   }
   const c = rows.find((r) => r.id === selected),
     branch = c?.labels?.map(refLabel).join(", ");
-  const note = summaryError
-    ? "Some metrics unavailable"
-    : hosted.merged != null
-      ? hosted.merged +
-        " pull requests merged " +
-        (period === "7" ? "this week" : "in range") +
-        "."
-      : snap.shallow
-        ? "Shallow history · Totals may be incomplete"
-        : proj?.github
-          ? "Refresh GitHub activity"
-          : "Connect GitHub for pull requests";
+  const note =
+    summaryError || hosted.error
+      ? "Some metrics unavailable"
+      : hosted.merged != null
+        ? hosted.merged +
+          " pull requests merged " +
+          (period === "7" ? "this week" : "in range") +
+          "."
+        : snap.shallow
+          ? "Shallow history · Totals may be incomplete"
+          : proj?.github
+            ? "Refresh GitHub activity"
+            : "Connect GitHub for pull requests";
   $("side").innerHTML =
     `<div class="card stack"><span class="eyebrow">Repository summary</span><h2>${period === "7" ? "This week" : periodName()}</h2><p>Activity across all branches · ${spanText()}</p>
  ${metrics([
@@ -687,7 +699,7 @@ function renderSide() {
    ],
    ["Open PRs", hosted.open],
    ["Contributors", stats.contributors],
- ])}</div>
+ ])}${overviewTime()}</div>
  ${
    c
      ? `<div class="card stack"><div class="between"><span class="eyebrow">Selected commit</span>${branch ? `<span class="badge" title="${esc(branch)}">On ${esc(branch)}</span>` : ""}</div>
@@ -700,7 +712,7 @@ function renderSide() {
  <div class="cluster">${btn("details", "View commit details", "arrow-right", "outline", c.id)}${proj?.github ? ib("visitCommit", "external-link", "View on GitHub", c.id) : ""}${ib("context", "ellipsis", "Commit actions", c.id)}</div></div>`
      : `<div class="card stack"><span class="eyebrow">Branches</span><h3>${loading ? "Loading…" : esc(refLabel(snap.branch || "") || "Repository branches")}</h3>${btn("list", "Browse branches", "list")}</div>`
  }
- ${btn("summaryNote", note, summaryError ? "alert-circle" : hosted.merged != null ? "check" : "git-pull-request", "notice")}`;
+ ${btn("summaryNote", note, summaryError || hosted.error ? "alert-circle" : hosted.merged != null ? "check" : "git-pull-request", "notice")}`;
   if (c && !c.inspected) {
     c.inspected = true;
     call("inspect", { id: c.id })
@@ -771,17 +783,18 @@ Object.assign(actions, {
   reset: () => graph?.reset(),
   fit: () => graph?.reset(true),
   summaryNote: () =>
-    summaryError
+    summaryError || hosted.error
       ? modal(
           "Summary unavailable",
-          info(summaryError) + btn("refreshSummary", "Retry"),
+          info([summaryError, hosted.error].filter(Boolean).join(" · ")) +
+            btn("refreshSummary", "Retry"),
         )
       : proj.github
         ? actions.pulls()
         : actions.manageProject(proj.id),
   refreshSummary: () => {
     closePanel();
-    return refresh();
+    return refresh(false, true);
   },
 });
 window.addEventListener("DOMContentLoaded", async () => {

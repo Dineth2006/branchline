@@ -21,4 +21,4 @@ The UI preserves the dark graph surface, older-to-newer direction, dotted field 
 * All 24 offline integration tests passed. The two opt-in tests for installed command metadata and public GitHub access were skipped in this run. Rust formatting, Clippy, JavaScript syntax and release compilation passed.
 * GitHub writes were covered with simulated responses. Device login and authenticated remote writes still need a controlled test repository. Command catalog coverage does not establish that every extension or interactive option works.
 
-The release SHA-256 is `C52FBEA86002DCB52F7A83A51A17CEF5492A5F5E62E6DE9BFA86E13CA41AA318`. Phase 5 awaits approval.
+The Phase 4 release SHA-256 is `C52FBEA86002DCB52F7A83A51A17CEF5492A5F5E62E6DE9BFA86E13CA41AA318`. See [Phase 5 verification](./phase-5.md) for subsequent results.
