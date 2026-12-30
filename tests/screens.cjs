@@ -86,6 +86,9 @@ const { chromium } = require("playwright-core"),
         core: {
           invoke: async (_, { op, q }) => {
             const r = {
+              chooseFolder: projects[0].path,
+              localRemotes: [projects[0].github],
+              register: projects[0],
               state: db,
               opened: db,
               authState: true,
@@ -159,7 +162,11 @@ const { chromium } = require("playwright-core"),
     await click("theme");
     await capture("picker-dark");
     await click("theme");
-    await click("open");
+    await click("addProject");
+    await click("local");
+    await page.waitForFunction(() => document.querySelector("#slug")?.value === "northstar-labs/atlas-platform", null, {timeout:3000});
+    assert.equal(await page.inputValue("#folder"), "C:\\Test\\Atlas Platform");
+    await click("register");
     await page.waitForSelector(".board canvas", { timeout: 3000 });
     await capture("repo");
     await click("theme");

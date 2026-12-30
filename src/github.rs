@@ -4,6 +4,56 @@ use reqwest::blocking::Client;
 use serde_json::{Value as V, json};
 use std::{io::Read, time::Duration};
 
+// Keep credentials and raw remote URLs out of project metadata and the WebView.
+fn remote_slug(url: &str) -> Option<String> {
+    let path = if let Some((scheme, rest)) = url.split_once("://") {
+        if !matches!(scheme, "https" | "http" | "ssh" | "git") {
+            return None;
+        }
+        let (authority, path) = rest.split_once('/')?;
+        let host = authority.rsplit('@').next()?.split(':').next()?;
+        if !host.eq_ignore_ascii_case("github.com")
+            && !(scheme == "ssh" && host.eq_ignore_ascii_case("ssh.github.com"))
+        {
+            return None;
+        }
+        path
+    } else {
+        let (host, path) = url.split_once(':')?;
+        if !host.rsplit('@').next()?.eq_ignore_ascii_case("github.com") {
+            return None;
+        }
+        path
+    };
+    let path = path.trim_end_matches('/');
+    let name = path.strip_suffix(".git").unwrap_or(path);
+    slug(name).ok()?;
+    Some(name.to_string())
+}
+
+pub fn local_remotes(path: &std::path::Path) -> Result<Vec<String>> {
+    let raw = crate::git::git(path, &["remote", "-v"])
+        .map_err(|_| anyhow::anyhow!("Choose a folder inside an existing Git repository."))?;
+    let mut names: Vec<String> = vec![];
+    for line in raw.lines() {
+        let Some((remote, url)) = line.split_once('\t') else {
+            continue;
+        };
+        let Some(name) = url.strip_suffix(" (fetch)").and_then(remote_slug) else {
+            continue;
+        };
+        if names.iter().any(|s| s.eq_ignore_ascii_case(&name)) {
+            continue;
+        }
+        if remote == "origin" {
+            names.insert(0, name)
+        } else {
+            names.push(name)
+        }
+    }
+    Ok(names)
+}
+
 pub fn slug(s: &str) -> Result<()> {
     let parts: Vec<_> = s.split('/').collect();
     ensure!(

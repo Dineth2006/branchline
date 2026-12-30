@@ -55,8 +55,8 @@ function addProject() {
     listing(
       "local",
       "",
-      "Open local folder",
-      "Explore an existing Git repository",
+      "Add existing repository",
+      "Choose a local checkout and detect its GitHub remote",
       "folder-open",
     ) +
       listing(
@@ -101,7 +101,8 @@ function repoForm(mode, p) {
     manage = mode === "manage",
     clone = mode === "clone";
   const title = {
-    local: "Open local folder",
+    local: "Add existing repository",
+    attach: "Locate local repository",
     remote: "Connect GitHub",
     init: "Initialize repository",
     clone: "Clone repository",
@@ -111,18 +112,61 @@ function repoForm(mode, p) {
     title,
     `${clone ? field("Clone URL", "url", p?.github ? "https://github.com/" + p.github + ".git" : "", "HTTPS or SSH") : ""}
  ${git ? "" : `<label>${clone || mode === "init" ? "Empty destination" : "Repository folder"}<div class="line"><input id="folder" value="${esc(clone ? "" : p?.path || "")}" placeholder="Choose a directory">${ib("browse", "folder-open", "Browse folders")}</div></label>`}
- ${field(git ? "GitHub repository" : "GitHub repository (optional)", "slug", p?.github, "owner/repository")}
+ ${field(git || mode === "attach" ? "GitHub repository" : "GitHub repository (optional)", "slug", p?.github, "owner/repository")}
+ <small id="detected"></small>
  <p>Open only trusted repositories. Git can run configured hooks, filters and helpers.</p>
  <div class="between">${manage ? btn("forget", "Forget", "trash-2", "danger", p.id) : "<span></span>"}${primary("register", manage ? "Save changes" : title, mode)}</div>`,
   );
   $("panel").dataset.project = p?.id || "";
+  if (mode === "attach") $("slug").readOnly = true;
+  if (mode === "local" || mode === "attach") {
+    $("slug").oninput = () => {
+      $("slug").dataset.edited = "yes";
+    };
+    $("folder").oninput = () => {
+      delete $("slug").dataset.edited;
+      if (mode === "local") $("slug").value = "";
+      $("detected").textContent = "";
+    };
+    $("folder").onchange = () => guard(detectRemotes);
+  }
+}
+async function detectRemotes() {
+  const folder = $("folder"),
+    path = val("folder"),
+    slug = $("slug");
+  if (!path || !folder.onchange) return;
+  const names = await raw("localRemotes", { path });
+  if (folder !== $("folder") || path !== val("folder")) return;
+  if (!slug.readOnly) {
+    if (slug.dataset.edited) return;
+    slug.value = names[0] || "";
+    const list = document.createElement("datalist");
+    list.id = "repoRemotes";
+    list.innerHTML = options(names);
+    $("repoRemotes")?.remove();
+    slug.after(list);
+    slug.setAttribute("list", list.id);
+  }
+  $("detected").textContent = names.length
+    ? "Detected GitHub remotes · " + names.join(", ")
+    : "No GitHub remote detected. Local history is still available.";
 }
 async function register(mode) {
+  if (
+    mode === "local" &&
+    val("folder") &&
+    !$("detected").textContent &&
+    !val("slug")
+  )
+    await detectRemotes();
   const path = val("folder"),
     github = val("slug"),
     url = val("url");
   if (!path && !github)
     throw Error("Choose a folder or enter owner/repository.");
+  if ((mode === "local" || mode === "attach") && !path)
+    throw Error("Choose an existing repository folder.");
   if (mode === "remote" && !github) throw Error("Enter owner/repository.");
   if (github && !/^[\w.-]+\/[\w.-]+$/.test(github))
     throw Error("Use owner/repository, without the URL.");
@@ -140,7 +184,10 @@ async function register(mode) {
     github,
     url,
     confirmed: true,
-    locate: mode === "manage" ? $("panel").dataset.project : null,
+    attach: mode === "attach",
+    locate: ["manage", "attach"].includes(mode)
+      ? $("panel").dataset.project
+      : null,
   });
   db = await raw("state");
   closePanel();
@@ -240,29 +287,38 @@ function repoMenu() {
     gui = local && db.mode !== "terminal";
   modal(
     "Repository actions",
-    (local
+    (!local
       ? listing(
-          "git",
+          "attach",
           "",
-          "Git controls",
-          db.mode || "Hybrid",
-          "square-terminal",
-        ) +
-        listing(
-          "status",
-          "",
-          "Working tree & stashes",
-          "Review local changes",
-          "list",
-        ) +
-        listing(
-          "compare",
-          "",
-          "Compare revisions",
-          "Select any two commits or branches",
-          "arrow-up-down",
+          "Locate local repository",
+          "Use an existing checkout of " + proj.github,
+          "folder-open",
         )
       : "") +
+      (local
+        ? listing(
+            "git",
+            "",
+            "Git controls",
+            db.mode || "Hybrid",
+            "square-terminal",
+          ) +
+          listing(
+            "status",
+            "",
+            "Working tree & stashes",
+            "Review local changes",
+            "list",
+          ) +
+          listing(
+            "compare",
+            "",
+            "Compare revisions",
+            "Select any two commits or branches",
+            "arrow-up-down",
+          )
+        : "") +
       (gui
         ? listing(
             "index",
@@ -781,7 +837,14 @@ Object.assign(actions, {
     if (screen !== "picker") renderProject();
   },
   addProject,
-  local: () => repoForm("local"),
+  local: async () => {
+    repoForm("local");
+    await actions.browse();
+  },
+  attach: async () => {
+    repoForm("attach", proj);
+    await actions.browse();
+  },
   newRepo: (mode) => repoForm(mode),
   cloneRemote: () => repoForm("clone", proj),
   manageProject: (id) =>
@@ -791,8 +854,13 @@ Object.assign(actions, {
     ),
   register,
   browse: async () => {
-    const folder = await raw("chooseFolder");
-    if (folder && $("folder")) $("folder").value = folder;
+    const input = $("folder"),
+      folder = await raw("chooseFolder");
+    if (folder && input === $("folder")) {
+      input.value = folder;
+      input.oninput?.();
+      await detectRemotes();
+    }
   },
   forget: async (id) => {
     if (

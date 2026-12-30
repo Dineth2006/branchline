@@ -225,6 +225,7 @@ impl Service {
         let dir = &self.dir;
         match op {
             "state" => return Ok(json!(store::load(dir)?)),
+            "localRemotes" => return Ok(json!(github::local_remotes(Path::new(s(&q, "path")?))?)),
             "opened" => {
                 return store::update(dir, |data| {
                     let id = s(&q, "project")?;
@@ -250,6 +251,16 @@ impl Service {
             }
             "register" | "init" | "clone" => {
                 let folder = q["path"].as_str().filter(|x| !x.is_empty()).map(Path::new);
+                if q["attach"] == true {
+                    let target = repo(store::load(dir)?.get(s(&q, "locate")?)?)?.to_owned();
+                    let remotes =
+                        github::local_remotes(folder.context("Choose a local repository")?)?;
+                    ensure!(
+                        remotes.iter().any(|r| r.eq_ignore_ascii_case(&target)),
+                        "This checkout has no GitHub remote for {target}. Choose its existing local folder."
+                    );
+                    ensure!(s(&q, "github")? == target, "GitHub project changed");
+                }
                 if op != "register" {
                     confirm(&q)?;
                     let dest = folder.context("Choose an empty destination")?;

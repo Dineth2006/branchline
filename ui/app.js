@@ -305,7 +305,7 @@ function renderList() {
  <div class="stats"><span data-count>${p.draft ? p.draft.items.length + " planned" : cache.get(p.id)?.branches != null ? cache.get(p.id).branches + " branches" : p.path ? "Local" : "GitHub"}</span><small>${p.draft ? "Local draft" : ago(p.opened)}</small></div>${ib("open", "arrow-right", "Open " + label(p), p.id)}</div>`,
       )
       .join("") ||
-    `<div class="empty"><h3>${filterText ? "No matching projects" : "Start with a repository"}</h3><p>${filterText ? "Try another name or path." : "Choose a local folder or connect a GitHub repository."}</p>${filterText ? btn("clear", "Clear search") : btn("local", "Open local folder", "folder-open")}</div>`;
+    `<div class="empty"><h3>${filterText ? "No matching projects" : "Start with a repository"}</h3><p>${filterText ? "Try another name or path." : "Choose a local folder or connect a GitHub repository."}</p>${filterText ? btn("clear", "Clear search") : btn("local", "Add existing repository", "folder-open")}</div>`;
   const p = list.find((x) => x.id === pickerId);
   graph?.destroy();
   $("preview").innerHTML =
@@ -548,7 +548,7 @@ function renderProject() {
           : snap.head
             ? "No commits in this range"
             : "No commits yet";
-    stage.innerHTML = `<div class="graph-empty"><h3>${msg}</h3>${loading ? "" : graphError ? `<span class="code">${esc(graphError)}</span>${btn("refresh", "Retry")}` : remote ? `<span>Clone to explore commit history.</span>${btn("list", "Browse branches", "list") + btn("cloneRemote", "Clone repository", "download")}` : snap.head ? btn("all", "Show all history", "history") : btn("planning", "Start planning", "branch")}</div>`;
+    stage.innerHTML = `<div class="graph-empty"><h3>${msg}</h3>${loading ? "" : graphError ? `<span class="code">${esc(graphError)}</span>${btn("refresh", "Retry") + (remote ? btn("attach", "Locate local repository", "folder-open", "primary") : "")}` : remote ? `<span>Locate an existing checkout or clone to explore history.</span>${btn("attach", "Locate local repository", "folder-open", "primary") + btn("list", "Browse branches", "list") + btn("cloneRemote", "Clone repository", "download")}` : snap.head ? btn("all", "Show all history", "history") : btn("planning", "Start planning", "branch")}</div>`;
     graph = null;
   } else
     graph = new BranchCanvas(stage, {

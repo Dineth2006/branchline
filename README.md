@@ -6,7 +6,7 @@ A Windows desktop Git explorer and branch planner. See [Phase 4 screenshots and 
 
 Launch [Branchline.exe](./dist/Branchline.exe). This unsigned local build requires Git on PATH and Microsoft WebView2. Only open trusted projects. The app can make real Git and GitHub changes.
 
-1. Choose **Add repository** to open a local folder, clone a repository, initialize an empty folder, connect GitHub or plan without a repository. Link a GitHub owner/repository in **Manage repository** for hosted features.
+1. Choose **Add repository → Add existing repository** to open a checkout already on your computer. Branchline detects GitHub fetch remotes and prefers origin. Review the detected owner/repository before adding it. For a project already connected through GitHub, choose **Locate local repository** to attach a matching checkout without cloning.
 2. Open the workspace chip to set Hybrid, Graphical or Terminal only controls, choose a theme and enable low-resource mode.
 3. In **Repository view**, filter branches or change the date range. Drag to pan, use Ctrl + wheel to zoom and select the corner icon to fit the graph. Focus the canvas and use arrows and Enter for keyboard navigation. Select a commit to inspect its parents, compare revisions and open unified or side-by-side patches.
 4. In **Planning mode**, add a branch, choose a base and optionally set its owner, date, dependencies and pinned commit. Use the plan title menu to bind a project, edit details, duplicate, import or export. A future base must be resolved before creation. Mark dependencies complete explicitly.
