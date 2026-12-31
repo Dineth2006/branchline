@@ -1,3 +1,3 @@
-• Choose where to install Branchline using Browse or type a custom folder.
-• Updates and shortcuts remember the installed location.
-• To move an existing installation, uninstall Branchline and run setup again. Your saved workspace and repositories stay in place.
+• Follow the new four-step Windows setup wizard with live installation progress.
+• Choose Start menu and desktop shortcuts independently, and decide whether to launch Branchline when setup closes.
+• Change folders or retry after an interrupted installation.

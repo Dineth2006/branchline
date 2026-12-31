@@ -10,7 +10,7 @@ try {
     New-Item -ItemType Directory -Force -Path $stage,dist | Out-Null
     $setup = "dist\Branchline-$version-x64-Setup.exe"
     "[assembly:System.Reflection.AssemblyVersion(""$version.0"")]" | Set-Content "$stage\Version.cs" -Encoding ASCII
-    $common = @('/nologo','/optimize+','/platform:x64','/codepage:65001','/win32icon:icons\icon.ico','/r:System.Drawing.dll','/r:System.Windows.Forms.dll','/r:Microsoft.CSharp.dll','installer\Setup.cs',"$stage\Version.cs")
+    $common = @('/nologo','/optimize+','/platform:x64','/codepage:65001','/win32icon:icons\icon.ico','/r:System.Drawing.dll','/r:System.Windows.Forms.dll','/r:Microsoft.CSharp.dll','installer\Setup.cs','installer\Wizard.cs',"$stage\Version.cs")
     & $csc /target:winexe /define:UNINSTALL "/out:$stage\Uninstall.exe" @common
     if ($LASTEXITCODE) { throw 'Uninstaller compilation failed' }
     $payload = @('/resource:target\release\branchline.exe,Branchline.exe',"/resource:$stage\Uninstall.exe,Uninstall.exe",'/resource:ui\xterm.LICENSE,xterm.LICENSE')
