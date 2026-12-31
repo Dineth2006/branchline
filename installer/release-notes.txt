@@ -1,3 +1,2 @@
-• Follow the new four-step Windows setup wizard with live installation progress.
-• Choose Start menu and desktop shortcuts independently, and decide whether to launch Branchline when setup closes.
-• Change folders or retry after an interrupted installation.
+• Sharper setup text and graphics on high-DPI displays.
+• Fixed black corners around setup buttons and adjusted the wizard to fit smaller screens.
