@@ -19,4 +19,6 @@ The initialization command in [sign-update.cjs](../scripts/sign-update.cjs) is o
    - `branchline-update.json`
 5. Check the uploaded hashes, publish as the latest stable release and test **Check for updates** from the previous installed build. Verify app restart, the displayed version, shortcuts and a saved draft. The original portable v0.1.0 requires a manual install.
 
-The installer fixture in [Setup.cs](../installer/Setup.cs) uses a separate test directory and registry entry. It never substitutes the signing user's installed Branchline. The normal uninstall flow removes application files and managed shortcuts and preserves workspace data.
+The installer fixture uses a separate test directory and registry entry. [Setup.cs](../installer/Setup.cs) handles file replacement, registration and shortcut ownership. [Wizard.cs](../installer/Wizard.cs) renders the screens and tests navigation, folder validation, cancellation, retry, shortcut selection, upgrades and removal. The normal uninstall flow removes application files and managed shortcuts and preserves workspace data.
+
+Run `./scripts/installer.ps1 -TestOnly` after building the Windows executable to exercise the wizard without signing. The fixture captures all five screens under `target/setup/setup-*.png`. The interrupted screen uses a simulated access error. A separate occupied-folder test checks that retry succeeds after the conflict is cleared.
