@@ -218,7 +218,11 @@ fn main() {
                             "-c",
                             "commit.gpgsign=false",
                             "-c",
-                            "core.hooksPath=NUL",
+                            if cfg!(windows) {
+                                "core.hooksPath=NUL"
+                            } else {
+                                "core.hooksPath=/dev/null"
+                            },
                             "commit",
                             "--allow-empty",
                             "-m",

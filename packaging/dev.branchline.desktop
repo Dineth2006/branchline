@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Branchline
+Comment=Explore Git history and plan branches
+Exec=branchline
+Icon=dev.branchline.desktop
+Terminal=false
+Categories=Development;RevisionControl;
+Keywords=Git;GitHub;Branches;

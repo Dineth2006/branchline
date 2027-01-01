@@ -9,7 +9,10 @@ fn terminal_workflow() {
             .arg("-C")
             .arg(repo)
             .args(args)
-            .env("GIT_CONFIG_GLOBAL", "NUL")
+            .env(
+                "GIT_CONFIG_GLOBAL",
+                if cfg!(windows) { "NUL" } else { "/dev/null" },
+            )
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_AUTHOR_NAME", "Tester")
             .env("GIT_AUTHOR_EMAIL", "test@example.org")

@@ -30,7 +30,7 @@ pub fn recycle_checkout(root: &Path, workspace: &Path) -> Result<()> {
         Path::new(&top).canonicalize()? == root,
         "The selected folder is no longer the repository root."
     );
-    trash::delete(root).context("Could not move the checkout to the Recycle Bin. Close apps using it or choose to keep local files.")?;
+    trash::delete(root).context("Could not move the checkout to the system trash. Close apps using it or choose to keep local files.")?;
     Ok(())
 }
 

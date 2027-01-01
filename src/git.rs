@@ -96,13 +96,16 @@ pub fn run(path: &Path, args: &[&str], input: &[u8], write: bool, limit: usize) 
         c.env_remove(k);
     }
     if !write {
-        c.args([
+        c.env("GIT_NO_LAZY_FETCH", "1").args([
             "--no-optional-locks",
-            "--no-lazy-fetch",
             "-c",
             "core.fsmonitor=false",
             "-c",
-            "core.hooksPath=NUL",
+            if cfg!(windows) {
+                "core.hooksPath=NUL"
+            } else {
+                "core.hooksPath=/dev/null"
+            },
             "-c",
             "log.showSignature=false",
         ]);

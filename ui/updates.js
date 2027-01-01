@@ -1,4 +1,5 @@
 "use strict";
+const windowsSetup = /Windows NT/i.test(navigator.userAgent);
 let appVersion = "",
   availableUpdate,
   checkingUpdate,
@@ -87,6 +88,7 @@ actions.installUpdate = async () => {
 async function startUpdates() {
   appVersion = await raw("version");
   if (
+    !windowsSetup ||
     !window.__TAURI__ ||
     localStorage.autoUpdates === "off" ||
     Number(localStorage.updateAfter) > Date.now()

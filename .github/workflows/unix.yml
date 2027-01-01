@@ -1,0 +1,60 @@
+name: Unix packages
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    container: rust:bookworm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libdbus-1-dev rpm nodejs npm xvfb xauth dbus-x11 xdg-utils desktop-file-utils
+          desktop-file-validate packaging/dev.branchline.desktop
+          npm ci --ignore-scripts --omit=dev
+      - run: cargo test --locked --no-default-features --features cli --tests
+      - name: Exercise desktop in WebKitGTK
+        run: |
+          cargo build --locked --features smoke-test --bin branchline
+          dbus-run-session -- xvfb-run -a target/debug/branchline --smoke-test
+      - run: bash scripts/package-unix.sh
+      - name: Verify packages
+        run: |
+          (cd dist && sha256sum -c *.sha256)
+          dpkg -i dist/*.deb
+          branchline-cli graph 3
+          for package in dist/*.rpm; do rpm -K "$package"; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x86_64
+          path: dist/*
+          if-no-files-found: error
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable && rustup default stable
+      - run: cargo test --locked --no-default-features --features cli --bin branchline-cli --test cli
+      - run: bash scripts/package-unix.sh
+      - name: Verify archive
+        run: |
+          (cd dist && shasum -a 256 -c *.sha256)
+          tar -xzf dist/*.tar.gz -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/branchline-cli" graph 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-${{ matrix.runner }}
+          path: dist/*
+          if-no-files-found: error

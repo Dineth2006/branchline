@@ -33,6 +33,13 @@ unicode-width = { version = "0.2", optional = true }
 ratatui = { version = "0.30", default-features = false, features = ["crossterm"], optional = true }
 
 
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
+trash = { version = "5.4.2", default-features = false, features = ["freedesktop", "jiff"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
 [build-dependencies]
 tauri-build = { version = "2", optional = true }
 

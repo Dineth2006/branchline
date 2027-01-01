@@ -47,9 +47,9 @@ function settings() {
  <div class="card stack"><h4>GitHub</h4><p id="auth">${connected ? "Login available" : "Connect your GitHub account to manage private repositories and pull requests."}</p>
  <div class="cluster">${btn("login", connected ? "Sign in again" : "Sign in", "cloud") + (connected ? btn("logout", "Clear login") : "")}</div></div>
  <div class="card stack"><h4>Software updates · ${esc(appVersion || "Branchline")}</h4>
- ${check("Check automatically on startup", "autoUpdates", localStorage.autoUpdates !== "off")}
+ ${windowsSetup ? ` ${check("Check automatically on startup", "autoUpdates", localStorage.autoUpdates !== "off")}
  <div class="cluster">${btn("checkUpdate", "Check for updates", "refresh-cw")}</div>
- <div id="updateStatus" class="stack">${availableUpdate ? updateNotes() : ""}</div></div>
+ <div id="updateStatus" class="stack">${availableUpdate ? updateNotes() : ""}</div>` : "<small>Update using your package manager or install the latest Linux build.</small>"}</div>
  <div class="actions cluster">${btn("close", "Cancel") + primary("preferences", "Save settings")}</div>`,
   );
 }
@@ -765,7 +765,7 @@ async function login() {
   <div class="cluster">${btn("visit", "Read only", "external-link", "outline", "https://github.com/settings/personal-access-tokens/new?name=Branchline&contents=read&pull_requests=read")}
   ${btn("visit", "Manage branches and PRs", "external-link", "outline", "https://github.com/settings/personal-access-tokens/new?name=Branchline&contents=write&pull_requests=write")}</div>
   <label>GitHub token<input type="password" id="githubToken" autocomplete="off" spellcheck="false" placeholder="Paste token here"></label>
-  <small>Branchline verifies your account with GitHub before saving the token in Windows Credential Manager.</small>
+  <small>Branchline verifies your account with GitHub before saving the token in your system credential store.</small>
   ${primary("tokenLogin", "Connect account")}
   </div></details>
   ${configured ? "" : '<details><summary>Use your own GitHub App</summary><div class="stack"><p>For device sign-in, use a registered app with device flow enabled.</p>' + field("Public client ID", "clientId", "", "Client ID, never a secret") + btn("deviceLogin", "Continue with GitHub", "cloud") + "</div></details>"}`,
@@ -849,7 +849,7 @@ Object.assign(actions, {
     db = await raw("settings", { mode: val("mode"), low: $("low").checked });
     localStorage.theme = val("theme");
     localStorage.workspace = val("workspace").slice(0, 32);
-    localStorage.autoUpdates = $("autoUpdates").checked ? "on" : "off";
+    if ($("autoUpdates")) localStorage.autoUpdates = $("autoUpdates").checked ? "on" : "off";
     closePanel();
     theme();
     header();
@@ -897,7 +897,7 @@ Object.assign(actions, {
               "removalMode",
               [
                 ["keep", "Keep files on this computer"],
-                ["recycle", "Move entire repository to the Recycle Bin"],
+                ["recycle", "Move entire repository to the system trash"],
               ],
               "keep",
             )
@@ -917,10 +917,10 @@ Object.assign(actions, {
     if (
       recycle &&
       !(await confirmAction(
-        "Move the entire folder to the Recycle Bin?",
+        "Move the entire folder to the system trash?",
         p.path +
           "\n\nAll files and local Git history in this folder will be moved.",
-        "Move to Recycle Bin",
+        "Move to trash",
       ))
     )
       return;
@@ -935,7 +935,7 @@ Object.assign(actions, {
     picker();
     toast(
       recycle
-        ? "Repository moved to the Recycle Bin"
+        ? "Repository moved to the system trash"
         : "Removed from Branchline. Local files kept.",
     );
   },
