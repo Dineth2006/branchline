@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -29,6 +30,61 @@ sealed partial class Setup {
     bool cancelRequested, running;
     Point dragStart;
     bool dragging;
+
+    // Layout and artwork share an 800 x 544 logical coordinate system.
+    float scale=1;
+    Font pathFont;
+    int Px(int value){return (int)Math.Round(value*scale);}
+    Rectangle Area(int x,int y,int w,int h){
+        return Rectangle.FromLTRB(Px(x),Px(y),Px(x+w),Px(y+h));
+    }
+    [DllImport("user32.dll")]
+    static extern uint GetDpiForWindow(IntPtr window);
+    protected override void OnLoad(EventArgs e){
+        float dpi;
+        try{dpi=GetDpiForWindow(Handle);}
+        catch(EntryPointNotFoundException){using(var g=CreateGraphics())dpi=g.DpiX;}
+        var area=Screen.FromHandle(Handle).WorkingArea;
+        ApplyScale(Fit(dpi,area));
+        if(StartPosition==FormStartPosition.CenterScreen)
+            Location=new Point(area.Left+(area.Width-Width)/2,area.Top+(area.Height-Height)/2);
+        base.OnLoad(e);
+    }
+    static float Fit(float dpi,Rectangle area){
+        return Math.Min(dpi/96f,Math.Min(area.Width/800f,area.Height/544f));
+    }
+    protected override void WndProc(ref Message m){
+        const int WM_DPICHANGED=0x02E0;
+        if(m.Msg==WM_DPICHANGED&&IsHandleCreated&&close.Parent==this){
+            var origin=new Point(Marshal.ReadInt32(m.LParam),Marshal.ReadInt32(m.LParam,4));
+            var suggested=Rectangle.FromLTRB(origin.X,origin.Y,Marshal.ReadInt32(m.LParam,8),Marshal.ReadInt32(m.LParam,12));
+            var area=Screen.FromRectangle(suggested).WorkingArea;
+            ApplyScale(Fit(m.WParam.ToInt32()&0xffff,area));
+            Location=new Point(Math.Max(area.Left,Math.Min(origin.X,area.Right-Width)),
+                Math.Max(area.Top,Math.Min(origin.Y,area.Bottom-Height)));
+            if(dragging)dragStart=PointToClient(MousePosition);
+            return;
+        }
+        base.WndProc(ref m);
+    }
+    void ApplyScale(float value){
+        SuspendLayout();
+        scale=value;
+        ClientSize=new Size(Px(800),Px(544));
+        var old=pathFont;
+        pathFont=new Font("Consolas",12*scale,FontStyle.Regular,GraphicsUnit.Pixel);
+        pathBox.Font=pathFont;
+        if(old!=null)old.Dispose();
+        pathBox.Bounds=Area(311,228,upgrade?440:354,18);
+        menu.Bounds=Area(275,320,480,26);
+        desktop.Bounds=Area(275,347,480,26);
+        launch.Bounds=Area(275,276,480,26);
+        browse.Bounds=Area(684,214,81,42);
+        close.Bounds=Area(751,2,42,40);
+        LayoutFooter();
+        ResumeLayout();
+        Invalidate(true);
+    }
 
     static void Box(Graphics g, Color color,int x,int y,int w,int h,int r,Color? border=null){
         if(w<=0)return;
@@ -66,11 +122,16 @@ sealed partial class Setup {
         public Command(){FlatStyle=FlatStyle.Flat;Cursor=Cursors.Hand;DoubleBuffered=true;}
         protected override void OnPaint(PaintEventArgs e){
             var g=e.Graphics;
+            g.Clear(BackColor);
+            float zoom=((Setup)Parent).scale;
+            g.ScaleTransform(zoom,zoom);
             g.SmoothingMode=SmoothingMode.AntiAlias;
             bool hover=Enabled&&ClientRectangle.Contains(PointToClient(MousePosition));
             Color fill=Plain?(hover?Line:Paper):Primary?(hover?Accent:Orange):(hover?Wash:Color.White);
-            Box(g,fill,1,1,Width-3,Height-3,7,Plain||Primary?fill:Line);
-            Write(g,Text,0,0,Width,Height,Plain?20:13,!Enabled?Muted:Primary?Color.White:Plain?Muted:Ink,!Plain,false,HorizontalAlignment.Center);
+            int w=(int)Math.Round(Width/zoom),h=(int)Math.Round(Height/zoom);
+            Box(g,fill,1,1,w-3,h-3,7,Plain||Primary?fill:Line);
+            Write(g,Text,0,0,w,h,Plain?20:13,!Enabled?Muted:Primary?Color.White:Plain?Muted:Ink,!Plain,false,HorizontalAlignment.Center);
+            g.ResetTransform();
             if(Focused&&ShowFocusCues)ControlPaint.DrawFocusRectangle(g,new Rectangle(4,4,Width-8,Height-8),Primary?Color.White:Ink,fill);
         }
     }
@@ -78,10 +139,14 @@ sealed partial class Setup {
         public Choice(string label){Text=label;Cursor=Cursors.Hand;DoubleBuffered=true;}
         protected override void OnPaint(PaintEventArgs e){
             var g=e.Graphics;
+            g.Clear(BackColor);
+            float zoom=((Setup)Parent).scale;
+            g.ScaleTransform(zoom,zoom);
             g.SmoothingMode=SmoothingMode.AntiAlias;
             Box(g,Checked?Orange:Color.White,1,5,16,16,4,Checked?Orange:Muted);
             if(Checked)Tick(g,Color.White,9,13);
-            Write(g,Text,27,0,Width-27,26,14,Ink);
+            Write(g,Text,27,0,(int)(Width/zoom)-27,26,14,Ink);
+            g.ResetTransform();
             if(Focused&&ShowFocusCues)ControlPaint.DrawFocusRectangle(g,ClientRectangle);
         }
     }
@@ -91,7 +156,8 @@ sealed partial class Setup {
         upgrade=InstalledFolder()!=null||pid!=0;
         Text=remove?"Remove Branchline":"Branchline Setup";
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        ClientSize=new Size(800,544);
+        AutoScaleMode=AutoScaleMode.None;
+        Disposed+=delegate{if(pathFont!=null)pathFont.Dispose();};
         BackColor=Color.White;
         DoubleBuffered=true;
         FormBorderStyle=FormBorderStyle.None;
@@ -99,20 +165,14 @@ sealed partial class Setup {
         MaximizeBox=false;
         pathBox.Text=Root;
         pathBox.ReadOnly=upgrade;
-        pathBox.Font=new Font("Consolas",11,FontStyle.Regular,GraphicsUnit.Pixel);
         pathBox.BackColor=Paper;
         pathBox.ForeColor=Ink;
         pathBox.BorderStyle=BorderStyle.None;
         pathBox.AccessibleName="Install location";
-        pathBox.Bounds=new Rectangle(311,228,354,18);
         menu.Checked=!upgrade||OwnedLink(Start);
         desktop.Checked=OwnedLink(Desktop);
         launch.Checked=true;
-        menu.Bounds=new Rectangle(275,320,480,26);
-        desktop.Bounds=new Rectangle(275,347,480,26);
-        launch.Bounds=new Rectangle(275,276,480,26);
         browse.Text="Browse…";
-        browse.Bounds=new Rectangle(684,214,81,42);
         browse.Click+=delegate{
             using(var picker=new FolderBrowserDialog()){
                 picker.Description="Choose a location for the Branchline folder";
@@ -126,9 +186,9 @@ sealed partial class Setup {
         };
         next.Primary=true;
         close.Plain=true;
+        close.BackColor=Paper;
         close.Text="×";
         close.AccessibleName="Close";
-        close.Bounds=new Rectangle(751,2,42,40);
         Controls.AddRange(new Control[]{pathBox,browse,menu,desktop,launch,back,next,cancel,close});
         next.Click+=delegate{
             if(page==Page.Welcome)ShowPage(Page.Options);
@@ -152,12 +212,13 @@ sealed partial class Setup {
             }
         };
         MouseDown+=delegate(object sender,MouseEventArgs e){
-            if(e.Y<44&&e.Button==MouseButtons.Left){dragging=true;dragStart=e.Location;Capture=true;}
+            if(e.Y<Px(44)&&e.Button==MouseButtons.Left){dragging=true;dragStart=e.Location;Capture=true;}
         };
         MouseMove+=delegate(object sender,MouseEventArgs e){
             if(dragging)Location=new Point(Left+e.X-dragStart.X,Top+e.Y-dragStart.Y);
         };
         MouseUp+=delegate{dragging=false;Capture=false;};
+        ApplyScale(1);
         ShowPage(remove?Page.Remove:parent!=0?Page.Installing:Page.Welcome);
         if(pid!=0)Shown+=delegate{BeginInvoke(new Action(Run));};
     }
@@ -167,7 +228,6 @@ sealed partial class Setup {
         bool options=p==Page.Options, failed=p==Page.Interrupted, done=p==Page.Complete;
         pathBox.Visible=menu.Visible=desktop.Visible=options;
         browse.Visible=options&&!upgrade;
-        pathBox.Width=upgrade?440:354;
         launch.Visible=done&&!remove;
         next.Visible=p!=Page.Installing;
         back.Visible=options||(failed&&!remove&&!upgrade);
@@ -176,26 +236,31 @@ sealed partial class Setup {
         next.Text=done?(remove?"Done":"Finish"):failed?"Retry":remove?"Remove":options?(upgrade?"Update  →":"Install  →"):"Next  →";
         back.Text=failed?"Change folder":"Back";
         cancel.Text=failed?"Close":"Cancel";
-        int x=777;
-        foreach(var b in new[]{next,back,cancel}){
-            if((b==next&&p==Page.Installing)||(b==back&&!options&&!(failed&&!remove&&!upgrade))||(b==cancel&&done))continue;
-            int width=b==back?(failed?122:61):b==cancel?75:options||remove?92:82;
-            x-=width;
-            b.Bounds=new Rectangle(x,491,width,39);
-            b.BackColor=Paper;
-            x-=6;
-        }
+        LayoutFooter();
         AcceptButton=p==Page.Installing?null:next;
         CancelButton=done?null:cancel;
         ResumeLayout();
         if(p!=Page.Installing)next.Focus();
         Refresh();
     }
+    void LayoutFooter(){
+        var p=page;
+        bool options=p==Page.Options, failed=p==Page.Interrupted, done=p==Page.Complete;
+        int x=777;
+        foreach(var b in new[]{next,back,cancel}){
+            if((b==next&&p==Page.Installing)||(b==back&&!options&&!(failed&&!remove&&!upgrade))||(b==cancel&&done))continue;
+            int width=b==back?(failed?122:61):b==cancel?75:options||remove?92:82;
+            x-=width;
+            b.Bounds=Area(x,491,width,39);
+            b.BackColor=Paper;
+            x-=6;
+        }
+    }
     void Report(int value){
         Invoke(new Action(delegate{
             percent=value;
             if(value>=81)close.Enabled=cancel.Enabled=false;
-            Invalidate(new Rectangle(270,180,500,210));
+            Invalidate(Area(270,180,500,210));
             Update();
         }));
         if(cancelRequested)throw new OperationCanceledException();
@@ -366,6 +431,7 @@ sealed partial class Setup {
         base.OnPaint(e);
         var g=e.Graphics;
         g.SmoothingMode=SmoothingMode.AntiAlias;
+        g.ScaleTransform(scale,scale);
         Chrome(g);
         switch(page){
             case Page.Welcome: Welcome(g);break;
@@ -382,11 +448,23 @@ sealed partial class Setup {
 
 #if SANDBOX
     void CapturePage(){
-        Refresh();
-        using(var image=new Bitmap(Width,Height)){
-            DrawToBitmap(image,new Rectangle(Point.Empty,Size));
-            image.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"setup-"+page+".png"));
+        float original=scale;
+        foreach(int zoom in new[]{100,125,150,200}){
+            ApplyScale(zoom/100f);
+            Refresh();
+            Require(Width==8*zoom&&Height==544*zoom/100,"Incorrect wizard dimensions");
+            using(var image=new Bitmap(Width,Height)){
+                DrawToBitmap(image,new Rectangle(Point.Empty,Size));
+                foreach(Control c in Controls){
+                    if(!c.Visible)continue;
+                    Require(ClientRectangle.Contains(c.Bounds),"Control outside wizard: "+c.Text);
+                    if(c is Command)Require(image.GetPixel(c.Left,c.Top).ToArgb()==c.BackColor.ToArgb(),"Incorrect button background: "+c.Text);
+                }
+                string suffix=zoom==100?"":"-"+zoom;
+                image.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"setup-"+page+suffix+".png"));
+            }
         }
+        ApplyScale(original);
     }
     static void Require(bool ok,string message){
         if(!ok)throw new Exception(message);
