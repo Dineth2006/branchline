@@ -1,0 +1,20 @@
+Branchline CLI   |   branchline-cli [-C DIRECTORY] [COMMAND]
+
+  browse                     Graphical terminal dashboard (press ? for controls)
+  graph [COUNT]              Print the latest commits across refs (default 50)
+  show REF                   Commit metadata and file changes
+  diff BASE TARGET [FILE]    Compare commits, optionally print a patch
+  summary [DAYS]             Repository activity (default 7 days)
+  git COMMAND ...            Run installed Git directly, including writes
+
+  plan FILE new TITLE
+  plan FILE branch NAME BASE [OWNER] [PHASE]
+  plan FILE commit BRANCH TITLE
+  plan FILE merge BRANCH TARGET
+  plan FILE done BRANCH NUMBER
+  plan FILE show
+  plan FILE preview NAME ...
+  plan FILE create NAME ... --confirm
+
+Quote multi-word arguments. Plans are desktop-compatible JSON drafts.
+Only create --confirm and direct git commands can change Git refs.

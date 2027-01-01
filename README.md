@@ -2,6 +2,8 @@
 
 Branchline is a Windows desktop app for exploring Git history and planning branches before work begins. Open an existing checkout, inspect a commit, or sketch a release with your team. Local work requires no GitHub account.
 
+A [standalone terminal preview](resources/cli-phase-1.md) is available from source for keyboard navigation, comparisons and planning.
+
 ## Explore a repository
 
 ![Repository view with a color key for four branches, commit details and weekly activity](./resources/screenshots/repo-dark.png)

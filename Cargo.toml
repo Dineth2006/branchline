@@ -2,6 +2,12 @@
 name = "branchline"
 version = "0.1.4"
 edition = "2024"
+default-run = "branchline"
+
+[[bin]]
+name = "branchline-cli"
+path = "cli/main.rs"
+required-features = ["cli"]
 
 [dependencies]
 ed25519-dalek = "2"
@@ -22,6 +28,9 @@ uuid = { version = "1", features = ["v4"] }
 fs2 = "0.4"
 keyring = { version = "3", features = ["windows-native"] }
 trash = { version = "5.4.2", default-features = false, features = ["coinit_multithreaded"] }
+crossterm = { version = "0.29", default-features = false, features = ["events", "windows"], optional = true }
+unicode-width = { version = "0.2", optional = true }
+ratatui = { version = "0.30", default-features = false, features = ["crossterm"], optional = true }
 
 
 [build-dependencies]
@@ -31,6 +40,7 @@ tauri-build = { version = "2", optional = true }
 smoke-test = []
 default = ["desktop"]
 desktop = ["dep:tauri", "dep:tauri-build", "dep:rfd", "dep:open"]
+cli = ["dep:crossterm", "dep:unicode-width", "dep:ratatui"]
 
 [profile.dev]
 debug = 0

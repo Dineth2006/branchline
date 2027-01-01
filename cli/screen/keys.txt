@@ -1,0 +1,11 @@
+Tab  Switch between branches and graph. Enter jumps to a branch tip.
+Arrows or j/k  Select a node. Click a point or scroll to navigate.
+Enter  Commit details    d  Side-by-side patch    m  More history
+r  Reload all branches    g  GitHub pull requests    s  Set draft file
+p  Switch repository / planning    Esc  Close dialog    q  Quit
+
+Planning saves immediately in the selected JSON file.
+b  Plan branch    c  Plan commit    Space  Toggle completion
+m  Plan merge    a  Preview local branch creation
+Drag a commit horizontally to space it out. Drop a point on a different
+branch line to plan a merge. Only a confirmed creation changes Git.
